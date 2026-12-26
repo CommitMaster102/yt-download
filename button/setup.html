@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YT Download setup</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#f1f1f1;font:16px/1.5 system-ui,sans-serif}main{max-width:460px;padding:24px}h1{font-size:24px;margin:0 0 6px}p{color:#bbb;margin:8px 0}.go{display:inline-block;margin:14px 0;padding:12px 20px;border-radius:12px;background:#7c5cff;color:#fff;text-decoration:none;font-weight:600}button{all:unset;cursor:pointer;color:#6fd9cf}button:hover{text-decoration:underline}#state{margin-top:18px;padding:12px 14px;border-radius:12px;background:#222}#state.ok{background:#123b37;color:#7ff0e2}</style>
+<main><h1>One last step</h1><p>Add the button to OrangeMonkey. It replaces the old one if you have it.</p>
+<a class="go" href="YT-Download-Button.user.js">Add to OrangeMonkey</a>
+<p>If you see code instead of an install page, go back and <button id="copy">copy the script</button>. Then paste it into a new script in OrangeMonkey and save.</p>
+<div id="state">After you install it, refresh this page to test the connection.</div></main>
+<script>
+document.getElementById('copy').onclick=async e=>{await navigator.clipboard.writeText(await(await fetch('YT-Download-Button.user.js')).text());e.target.textContent='copied';};
+let n=0;(async function check(){try{if(await(await fetch('status')).text()==='true'){const s=document.getElementById('state');s.className='ok';s.textContent='Connected. Open any video and click the new icon. You can close this page.';return}}catch(e){}if(++n<300)setTimeout(check,1000)})();
+</script></html>

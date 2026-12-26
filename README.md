@@ -1,0 +1,45 @@
+# YT Download
+
+A small download button for YouTube and most other video sites. It works inside the page and uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) on your own computer.
+
+## Install
+
+| System | Run |
+|---|---|
+| Windows | Double click `dist/YT Download.cmd` |
+| Mac, Linux | `bash dist/setup.sh` |
+
+Then click **Add to OrangeMonkey** on the page that opens. Run the same file again to update, repair or remove.
+
+## How it works
+
+* `button/button.js` is the user script. It draws the panel and reads YouTube's formats and queue from the open page.
+* The helper runs yt-dlp and FFmpeg. It starts when needed and exits after 5 idle minutes.
+  * `helper/helper.cs` for Windows, built on your PC by the compiler that comes with Windows. A `ytdl:` link starts it.
+  * `helper/helper.py` for Mac and Linux. launchd or systemd starts it when the button connects, so there is no popup.
+* They talk over `127.0.0.1:47813`. Every request needs a secret key made during setup. The key is never in this repo.
+
+Both helpers answer the same requests, so a change in one belongs in the other too.
+
+## Change something
+
+Edit the files in `button`, `helper` or `build`, then run:
+
+```
+python3 build/build.py
+```
+
+It writes the two setup files in `dist`.
+
+## Mac permissions
+
+| What | Why |
+|---|---|
+| Background item | Lets macOS start the helper when you click the button |
+| Music and Movies folders | To save files there, only if macOS asks |
+
+The setup tests both and opens the right settings page if one is blocked.
+
+## Memory
+
+The helper remembers the last 20 videos for up to an hour, so opening one again is instant. The format list on YouTube needs no cache at all.
