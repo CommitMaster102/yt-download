@@ -30,7 +30,7 @@
   <section id="add" hidden>
     <h1 id="title">One last step</h1>
     <p id="found" hidden></p>
-    <p>Add the button to <span class="manager">OrangeMonkey</span>. It replaces the old one if you have it.</p>
+    <p>Add the button to <span class="manager">OrangeMonkey</span>.</p>
     <a class="go" id="install" href="YT-Download-Button.user.js">Add to <span class="manager">OrangeMonkey</span></a>
     <p>If you see code instead of an install page, come back and <button id="copy">copy the script</button>. Then paste it into a new script and save.</p>
     <div class="box" id="wait">Come back to this page after you install it. It checks the connection by itself.</div>
@@ -45,7 +45,9 @@
     </div>
   </section>
 
-  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.</div>
+  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.
+    <p id="twice" hidden>You had an older button. If your script manager now shows two called YT Download Button, delete the one with the lower version.</p>
+  </div>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -68,7 +70,8 @@
   const SCHEME = { Brave: 'brave', Edge: 'edge', Vivaldi: 'vivaldi', Opera: 'opera', 'Opera GX': 'opera' };
 
   function draw({ button, browsers, managers }) {
-    if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
+    if (button === 'old') memory.set('old', '1');
+    if (button === 'yes') { $('twice').hidden = !memory.get('old'); for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
     const here = thisBrowser(browsers);
     const isHere = (b) => b === here || (here === 'Brave' && b.startsWith('Brave ')); // Beta and Nightly look the same from in here
     const mine = here ? managers.filter((m) => isHere(m.browser)) : managers;

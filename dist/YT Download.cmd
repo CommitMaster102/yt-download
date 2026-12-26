@@ -132,7 +132,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.2.0";
+    const string Version = "3.3.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -1092,7 +1092,7 @@ $Button = @'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.2.0
+// @version      3.3.0
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E
@@ -1110,7 +1110,7 @@ $Button = @'
 
   const BASE = 'http://127.0.0.1:47813';
   const KEY = '__KEY__';
-  const VERSION = '3.2.0'; // same as above, so the setup page can tell an old button from the new one
+  const VERSION = '3.3.0'; // same as above, so the setup page can tell an old button from the new one
   // On Mac and Linux the system starts the helper when we connect. On Windows a ytdl: link starts it.
   const SOCKET = '__MODE__' === 'socket';
   const HOST = location.hostname;
@@ -1323,6 +1323,7 @@ $Button = @'
       :host(.float) .panel{top:auto;bottom:56px}
       .panel[hidden]{display:none}
       .head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;font-weight:500;font-size:14px}
+      .ver{margin-left:8px;color:#aaa;font-size:12px;font-weight:400}
       .link{color:#6fd9cf;font-size:12px;font-weight:400}.link:hover{text-decoration:underline}
       .part{padding:0 14px 8px}
       .now{color:#6fd9cf}
@@ -1389,7 +1390,7 @@ $Button = @'
     hide.hidden = YT;
     const scroller = el('div', { className: 'scroll' }, rows, note);
     const panel = el('div', { className: 'panel', hidden: true },
-      el('div', { className: 'head' }, count, listLink), part,
+      el('div', { className: 'head' }, el('div', {}, count, el('span', { className: 'ver', textContent: 'ver: ' + VERSION })), listLink), part,
       scroller, chips, go, jobBox,
       el('div', { className: 'foot' }, clear, hide));
     panel.setAttribute('role', 'dialog');
@@ -1902,7 +1903,7 @@ $Page = @'
   <section id="add" hidden>
     <h1 id="title">One last step</h1>
     <p id="found" hidden></p>
-    <p>Add the button to <span class="manager">OrangeMonkey</span>. It replaces the old one if you have it.</p>
+    <p>Add the button to <span class="manager">OrangeMonkey</span>.</p>
     <a class="go" id="install" href="YT-Download-Button.user.js">Add to <span class="manager">OrangeMonkey</span></a>
     <p>If you see code instead of an install page, come back and <button id="copy">copy the script</button>. Then paste it into a new script and save.</p>
     <div class="box" id="wait">Come back to this page after you install it. It checks the connection by itself.</div>
@@ -1917,7 +1918,9 @@ $Page = @'
     </div>
   </section>
 
-  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.</div>
+  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.
+    <p id="twice" hidden>You had an older button. If your script manager now shows two called YT Download Button, delete the one with the lower version.</p>
+  </div>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -1940,7 +1943,8 @@ $Page = @'
   const SCHEME = { Brave: 'brave', Edge: 'edge', Vivaldi: 'vivaldi', Opera: 'opera', 'Opera GX': 'opera' };
 
   function draw({ button, browsers, managers }) {
-    if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
+    if (button === 'old') memory.set('old', '1');
+    if (button === 'yes') { $('twice').hidden = !memory.get('old'); for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
     const here = thisBrowser(browsers);
     const isHere = (b) => b === here || (here === 'Brave' && b.startsWith('Brave ')); // Beta and Nightly look the same from in here
     const mine = here ? managers.filter((m) => isHere(m.browser)) : managers;

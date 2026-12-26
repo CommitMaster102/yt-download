@@ -83,6 +83,12 @@ describe('setup page', { concurrency: 4 }, () => {
     await sees('Connected.');
     await hidden('Allow User Scripts');
   }));
+  const update = { button: 'old', managers: [ORANGE] };
+  test('after an update it says to delete a second button', on(update, {}, async ({ sees }) => {
+    await sees('Update the button');
+    update.button = 'yes';
+    await sees('delete the one with the lower version');
+  }));
   test('an old button is updated, not called connected', on({ button: 'old', managers: [ORANGE] }, {}, async ({ sees, hidden }) => {
     await sees('Update the button');
     await hidden('Connected.');

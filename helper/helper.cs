@@ -67,7 +67,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.2.0";
+    const string Version = "3.3.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);

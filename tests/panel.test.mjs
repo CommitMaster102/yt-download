@@ -39,6 +39,10 @@ describe('on every page', TOGETHER, () => {
     await page.evaluate(() => window.__menu());
     assert.ok(await page.panel.isVisible());
   }));
+  test('the panel says which version it is', on(WATCH + A, { helper: youtube() }, async (page) => {
+    await page.button.click();
+    await until(async () => /Download[\s|]*ver: \d+\.\d+\.\d+/.test(await page.text()), 'the version next to the title');
+  }));
   test('a known embedded player shows the button', on('https://site.test/', { html: '<iframe src="https://player.vimeo.com/video/1" width=400 height=300></iframe>' }, async (page) => {
     await page.button.waitFor({ timeout: 5000 });
     assert.equal(page.calls.length, 0, 'nothing may be sent before a click');
