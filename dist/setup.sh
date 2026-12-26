@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # YT Download setup for Mac and Linux. Run it with:  bash setup.sh
-# Run it again to update, repair or remove. On Windows (Git Bash) it starts the Windows setup.
+# Run it again to update, repair or remove, or add --update or --remove to skip the question. On Windows (Git Bash) it starts the Windows setup.
 # It never asks for your password by itself. Only your package manager may, and it says so first.
 set -eu
 
@@ -35,8 +35,12 @@ stop_helper() {
 
 printf '\n  YT Download setup\n\n'
 if [ -f "$DIR/helper.py" ]; then
-  say 'It is already installed.'; say '  1  Update or repair'; say '  2  Remove'
-  printf '  Choose 1 or 2: '; read -r pick </dev/tty || pick=
+  case "${1:-}" in
+    --update) pick=1 ;;
+    --remove) pick=2 ;;
+    *) say 'It is already installed.'; say '  1  Update or repair'; say '  2  Remove'
+       printf '  Choose 1 or 2: '; read -r pick </dev/tty || pick= ;;
+  esac
   case "$pick" in
     1) ;;
     2) stop_helper
@@ -128,7 +132,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.0.0'
+VERSION = '3.0.1'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -386,7 +390,7 @@ async def run_job(job):
                     '--progress-template', 'download:P|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s',
                     '--progress-template', 'postprocess:C|%(progress.status)s',
                     '--print', 'before_dl:T|%(filesize,filesize_approx)s|%(title)s', '--print', 'after_move:F|%(filepath)s',
-                    '-P', 'home:' + (os.path.join(temp, 'source') if forced else home).replace('%', '%%'), '-P', 'temp:' + temp.replace('%', '%%'),
+                    '-P', 'home:' + (os.path.join(temp, 'source') if forced else home), '-P', 'temp:' + temp,
                     '-o', '%(title).150B [' + name + ']' + ('' if sound else '%(height& {}p|)s' + ('' if forced else '%(vcodec.:4& {}|)s')) + '.%(ext)s']
             args += pick_format(job, forced)
             # Reuse what the lookup already learned, so the site is not asked twice.
@@ -842,7 +846,7 @@ def remove_old_engines():
 def folder(sound):
     path = ''
     if not MAC and shutil.which('xdg-user-dir'):
-        path = subprocess.run(['xdg-user-dir', 'MUSIC' if sound else 'VIDEOS'], stdout=subprocess.PIPE).stdout.decode().strip()
+        path = subprocess.run(['xdg-user-dir', 'MUSIC' if sound else 'VIDEOS'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
     if not path or path.rstrip('/') == os.path.expanduser('~').rstrip('/'):
         path = os.path.expanduser('~/Music' if sound else '~/Movies' if MAC else '~/Videos')
     os.makedirs(path, exist_ok=True)
@@ -909,7 +913,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.0.0
+// @version      3.0.1
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E

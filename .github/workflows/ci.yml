@@ -1,0 +1,173 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]   # labeled: the label `mac` adds the Mac tests
+  workflow_dispatch:       # a full run on demand, which never skips anything
+  schedule:
+    - cron: "17 9 * * 1"   # weekly, because yt-dlp, FFmpeg and the systems change even when this repo does not
+
+# A new commit in a pull request cancels the run of the old one. Every commit on main has its own group,
+# so a run that waits for a Mac never holds back the next one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read            # needs_tests.py looks for the markers of earlier runs
+
+# Git prints a long hint in every job when this is not set
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  # Fast checks, and the decision which other jobs are needed. The jobs below compare with 'false',
+  # so a missing answer runs them.
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      panel: ${{ steps.decide.outputs.panel }}
+      helper: ${{ steps.decide.outputs.helper }}
+      setup: ${{ steps.decide.outputs.setup }}
+      mac: ${{ steps.decide.outputs.mac }}
+      panel-marker: ${{ steps.decide.outputs.panel-marker }}
+      helper-marker: ${{ steps.decide.outputs.helper-marker }}
+      setup-marker: ${{ steps.decide.outputs.setup-marker }}
+      mac-marker: ${{ steps.decide.outputs.mac-marker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Decide what has to run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/needs_tests.py
+      - run: python3 -m unittest tests/test_needs_tests.py
+      - run: node --test tests/repo.test.mjs
+
+  # The button in a real Chrome, which is already on GitHub's machines
+  panel:
+    needs: files
+    if: needs.files.outputs.panel != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci --ignore-scripts --no-audit --no-fund   # one small package, faster than restoring a cache
+      - run: node --test tests/panel.test.mjs
+
+  # Both helpers on their own systems. yt-dlp and FFmpeg are stand ins, so nothing is downloaded.
+  # The Mac has its own job below.
+  helper:
+    needs: files
+    if: needs.files.outputs.helper != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test tests/helper.test.mjs
+
+  # Install, use with the real yt-dlp and FFmpeg, update and remove
+  setup:
+    needs: files
+    if: needs.files.outputs.setup != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore FFmpeg and Deno
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/tools
+          key: tools-${{ runner.os }}-${{ hashFiles('.github/scripts/tools.sh') }}
+      - name: Download FFmpeg and Deno
+        if: steps.tools.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash .github/scripts/tools.sh
+      - name: Make them available
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo cp ~/tools/* /usr/local/bin/
+            sudo loginctl enable-linger "$USER"   # gives this user its own systemd, as on a normal desktop
+            echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          else
+            cygpath -w ~/tools >> "$GITHUB_PATH"
+          fi
+      - run: node --test tests/setup.test.mjs
+      - run: node --test tests/real.test.mjs
+      - run: node --test tests/remove.test.mjs
+
+  # Everything for the Mac in one job. GitHub has few Macs, so it can wait for many minutes before it starts.
+  # So it runs after a merge, weekly, by hand, or in a pull request with the label `mac`, and only when something
+  # for the Mac changed. `result` does not wait for it.
+  mac:
+    needs: files
+    if: needs.files.outputs.mac != 'false' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac'))
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      PYTHON: /usr/bin/python3   # the one that Apple ships, because the setup uses it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test tests/helper.test.mjs
+      - name: Install FFmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: command -v ffmpeg || brew install --quiet ffmpeg
+      - run: node --test tests/setup.test.mjs
+      - run: node --test tests/real.test.mjs
+      - run: node --test tests/remove.test.mjs
+      - run: date > marker.txt
+      - name: Remember mac
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "${{ needs.files.outputs.mac-marker }}", path: marker.txt, retention-days: 7, overwrite: true }
+
+  # The one check to mark as required. It also leaves the markers for later runs.
+  result:
+    needs: [files, panel, helper, setup]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+          [ "${{ needs.files.result }}" = success ]
+          date > marker.txt
+      # Only the name of an artifact is read, so its content does not matter
+      - name: Remember panel
+        if: needs.panel.result == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "${{ needs.files.outputs.panel-marker }}", path: marker.txt, retention-days: 14, overwrite: true }
+      - name: Remember helper
+        if: needs.helper.result == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "${{ needs.files.outputs.helper-marker }}", path: marker.txt, retention-days: 14, overwrite: true }
+      # Uses the newest yt-dlp, so an old result says little
+      - name: Remember setup
+        if: needs.setup.result == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "${{ needs.files.outputs.setup-marker }}", path: marker.txt, retention-days: 2, overwrite: true }

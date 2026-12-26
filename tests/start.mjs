@@ -1,0 +1,138 @@
+// Builds a test copy of the helper in a new folder and starts it. The installed one is never touched:
+// the copy has its own port, key and home folder.
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+export const WINDOWS = process.platform === 'win32';
+export const KIND = process.env.HELPER || (WINDOWS ? 'cs' : 'py'); // HELPER=cs on Linux uses Mono
+export const PORT = 47913;
+export const KEY = 'test-key';
+const PYTHON = process.env.PYTHON || (WINDOWS ? 'python' : 'python3');
+const FAKE = path.join(ROOT, 'tests', 'fake', 'fake.py');
+const all = [];
+
+function compile(source, target, define) {
+  const csc = ['Framework64', 'Framework'].map((f) => path.join(process.env.SystemRoot || '', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe')).find((f) => WINDOWS && fs.existsSync(f));
+  if (csc) execFileSync(csc, ['/nologo', `/out:${target}`, ...(define ? [`/define:${define}`] : []), '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', source]);
+  else execFileSync('mcs', ['-langversion:5', `-out:${target}`, ...(define ? [`-d:${define}`] : []), '-r:System.IO.Compression.FileSystem', source]);
+}
+
+function swap(text, from, to) {
+  if (text.split(from).length !== 2) throw new Error(`The tests expect exactly one "${from}" in the helper`);
+  return text.replace(from, () => to);
+}
+
+const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'ytdl-build-'));
+all.push(shared);
+
+function programs() {
+  // The stand ins for yt-dlp, ffmpeg and ffprobe, made once
+  const bin = path.join(shared, 'bin');
+  if (fs.existsSync(bin)) return bin;
+  fs.mkdirSync(bin);
+  if (WINDOWS) {
+    compile(path.join(ROOT, 'tests', 'fake', 'stub.cs'), path.join(shared, 'stub.exe'));
+    for (const n of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno']) fs.copyFileSync(path.join(shared, 'stub.exe'), path.join(bin, n + '.exe'));
+  } else for (const n of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno']) fs.writeFileSync(path.join(bin, n), `#!/bin/sh\nexec "${PYTHON}" "${FAKE}" ${n} "$@"\n`, { mode: 0o755 });
+  return bin;
+}
+
+/** options: engine (folder with the real yt-dlp), local (allow links to this computer), idle (seconds), card, args */
+export async function start(options = {}) {
+  const o = { local: true, idle: 0, card: '', args: [], ...options };
+  // An awkward name on purpose: spaces, % and accents must all work
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ytdl 100% ñ '));
+  all.push(dir);
+  const home = path.join(dir, 'home');
+  for (const f of ['Music', 'Videos', 'Movies']) fs.mkdirSync(path.join(home, f), { recursive: true });
+  const engine = path.join(dir, 'engine-000000000000');
+  const engineFile = WINDOWS ? 'yt-dlp.exe' : process.platform === 'darwin' && KIND === 'py' ? 'yt-dlp_macos' : `yt-dlp_linux${process.arch === 'arm64' && KIND === 'py' ? '_aarch64' : ''}`;
+  // Not cpSync: on Windows it writes to the wrong folder when a name has accents
+  if (o.engine) await fs.promises.cp(o.engine, engine, { recursive: true, verbatimSymlinks: true });
+  else {
+    fs.mkdirSync(engine);
+    fs.copyFileSync(path.join(programs(), 'yt-dlp' + (WINDOWS ? '.exe' : '')), path.join(engine, engineFile));
+  }
+  fs.writeFileSync(path.join(dir, 'engine.txt'), 'engine-000000000000');
+  fs.writeFileSync(path.join(dir, 'key.txt'), KEY);
+  for (const f of ['button.js', 'setup.html']) fs.copyFileSync(path.join(ROOT, 'button', f), path.join(dir, f));
+
+  let source = fs.readFileSync(path.join(ROOT, 'helper', `helper.${KIND}`), 'utf8').replace(/\r\n/g, '\n');
+  let command;
+  if (KIND === 'py') {
+    source = swap(source, '\nPORT = 47813\n', `\nPORT = ${PORT}\n`);
+    if (o.local) source = swap(source, '\nALLOW_LOCAL = False\n', '\nALLOW_LOCAL = True\n');
+    if (o.idle) source = swap(swap(source, 'IDLE_LIMIT = 300', `IDLE_LIMIT = ${o.idle}`), 'await asyncio.sleep(15)', 'await asyncio.sleep(0.2)');
+    fs.writeFileSync(path.join(dir, 'helper.py'), source);
+    command = [PYTHON, path.join(dir, 'helper.py'), ...o.args];
+  } else {
+    source = swap(source, 'const int Port = 47813;', `const int Port = ${PORT};`);
+    if (!o.local) source = source.replace('#if !TEST', '#if TEST');
+    if (o.idle) source = swap(swap(source, 'IdleLimit = TimeSpan.FromMinutes(5)', `IdleLimit = TimeSpan.FromSeconds(${o.idle})`), 'null, 15000, 15000', 'null, 200, 200');
+    const id = `helper-${o.local}-${o.idle}`;
+    const built = path.join(shared, id + '.exe');
+    if (!fs.existsSync(built)) {
+      fs.writeFileSync(path.join(shared, id + '.cs'), source);
+      compile(path.join(shared, id + '.cs'), built, 'TEST');
+    }
+    fs.copyFileSync(built, path.join(dir, 'helper.exe'));
+    command = [...(WINDOWS ? [] : ['mono']), path.join(dir, 'helper.exe'), ...o.args];
+  }
+
+  const log = path.join(dir, 'log');
+  fs.mkdirSync(log);
+  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config') };
+  if (!o.engine) {
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    env[key] = programs() + path.delimiter + env[key];
+  }
+  const launch = (extra = []) => spawn(command[0], [...command.slice(1), ...extra], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const h = { dir, home, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
+  h.process = launch();
+  h.exited = new Promise((r) => h.process.on('exit', r));
+  for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });
+  h.log = () => fs.readdirSync(log).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(log, f), 'utf8')));
+  h.stop = async () => { h.process.kill('SIGKILL'); await h.exited; };
+  for (let i = 0; ; i++) {
+    try { if ((await api('/ping')).ok) break; } catch { /* not awake yet */ }
+    if (i > 200 || h.process.exitCode !== null) throw new Error('The helper did not start: ' + h.output);
+    await sleep(50);
+  }
+  return h;
+}
+
+export const BASE = `http://127.0.0.1:${PORT}`;
+export async function api(where, body = {}, headers = {}) {
+  const r = await fetch(BASE + where, { method: 'POST', headers: { 'X-Key': KEY, ...headers }, body: new URLSearchParams(body) });
+  return r.status === 200 ? r.json() : { ok: false, status: r.status };
+}
+export const job = async (id) => (await api('/jobs')).jobs.find((j) => j.id === id);
+export const ended = (j) => ['done', 'error', 'cancelled'].includes(j.state);
+export async function wait(id, limit = 60000) {
+  for (const end = Date.now() + limit; Date.now() < end; await sleep(25)) {
+    const j = await job(id);
+    if (ended(j)) return j;
+  }
+  throw new Error('A download never ended');
+}
+export async function download(url, format = 'best', style = '', index = '') {
+  const { id, error } = await api('/start', { url, format, style, index });
+  if (!id) throw new Error(error);
+  return wait(id);
+}
+export async function until(check, what, limit = 10000) {
+  for (const end = Date.now() + limit; Date.now() < end; await sleep(50)) if (await check()) return;
+  throw new Error('Waited too long for: ' + what);
+}
+export function alive(pid) {
+  try { process.kill(pid, 0); } catch { return false; }
+  // Linux keeps the number of an ended program until its parent asks for it
+  try { return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return process.platform !== 'linux'; }
+}
+
+process.on('exit', () => { for (const d of all) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the system clears its temp folder */ } });

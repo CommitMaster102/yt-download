@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # YT Download setup for Mac and Linux. Run it with:  bash setup.sh
-# Run it again to update, repair or remove. On Windows (Git Bash) it starts the Windows setup.
+# Run it again to update, repair or remove, or add --update or --remove to skip the question. On Windows (Git Bash) it starts the Windows setup.
 # It never asks for your password by itself. Only your package manager may, and it says so first.
 set -eu
 
@@ -35,8 +35,12 @@ stop_helper() {
 
 printf '\n  YT Download setup\n\n'
 if [ -f "$DIR/helper.py" ]; then
-  say 'It is already installed.'; say '  1  Update or repair'; say '  2  Remove'
-  printf '  Choose 1 or 2: '; read -r pick </dev/tty || pick=
+  case "${1:-}" in
+    --update) pick=1 ;;
+    --remove) pick=2 ;;
+    *) say 'It is already installed.'; say '  1  Update or repair'; say '  2  Remove'
+       printf '  Choose 1 or 2: '; read -r pick </dev/tty || pick= ;;
+  esac
   case "$pick" in
     1) ;;
     2) stop_helper

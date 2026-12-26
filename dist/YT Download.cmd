@@ -51,7 +51,8 @@ if (Test-Path -LiteralPath $Exe) {
         Remove-Extra 'yt-dlp.yt-dlp' 'yt-dlp from the first version. Say n if you use the yt-dlp command yourself.'
         Remove-Extra 'yt-dlp.FFmpeg' 'FFmpeg. Say n if you use the ffmpeg command, or another program needs it.'
         Remove-Extra 'DenoLand.Deno' 'Deno. Say n if you use it for coding.'
-        Read-Host '  Removed. Delete the script in OrangeMonkey too. Press Enter to close'
+        Write-Host "`n  Removed. Delete the script in OrangeMonkey too." -ForegroundColor Green
+        Read-Host '  Press Enter to close'
         exit
     }
     if ($pick -ne '1') { exit }
@@ -73,17 +74,65 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
+// A program together with everything it starts. Windows ends the whole group at once, so a program that
+// yt-dlp starts in the same moment as Cancel cannot escape. The group also ends when the helper does.
+class Family : Process
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Limits
+    {
+        public long ProcessTime, JobTime;
+        public uint Flags;
+        public UIntPtr MinimumSet, MaximumSet;
+        public uint ActiveProcesses;
+        public UIntPtr Affinity;
+        public uint Priority, Scheduling;
+        public ulong Io1, Io2, Io3, Io4, Io5, Io6;
+        public UIntPtr ProcessMemory, JobMemory, PeakProcess, PeakJob;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr security, string name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    IntPtr group;
+
+    // Call this right after Start
+    public void Join()
+    {
+        Limits l = new Limits();
+        l.Flags = 0x2000; // end everything when the group is closed
+        IntPtr g = CreateJobObject(IntPtr.Zero, null);
+        if (g == IntPtr.Zero) return;
+        try { if (SetInformationJobObject(g, 9, ref l, Marshal.SizeOf(typeof(Limits))) && AssignProcessToJobObject(g, Handle)) { group = g; return; } }
+        catch (InvalidOperationException) { } // it already ended
+        CloseHandle(g);
+    }
+
+    public bool EndAll() { return group != IntPtr.Zero && TerminateJobObject(group, 1); }
+
+    protected override void Dispose(bool disposing)
+    {
+        IntPtr g = Interlocked.Exchange(ref group, IntPtr.Zero);
+        if (g != IntPtr.Zero) CloseHandle(g);
+        base.Dispose(disposing);
+    }
+}
+
 static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.0.0";
+    const string Version = "3.0.1";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -160,7 +209,11 @@ static class App
         Directory.CreateDirectory(cache);
         RemoveOldEngines();
         token = File.ReadAllText(Path.Combine(dir, "key.txt")).Trim();
-        ThreadPool.SetMinThreads(32, 32);
+        // A waiting request holds a thread. With a low number Windows adds only one or two more each second,
+        // and everything freezes. Threads are made only when needed, so a high number costs nothing.
+        int most, mostWaiting;
+        ThreadPool.GetMaxThreads(out most, out mostWaiting); // asking for more than this is ignored without an error
+        ThreadPool.SetMinThreads(Math.Min(256, most), Math.Min(256, mostWaiting));
 
         // The address that started us (ytdl:...) is never used, because any website can open it.
         if (args.Length > 0 && args[0] == "--setup")
@@ -509,7 +562,7 @@ static class App
                 "--progress-template", "download:P|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s",
                 "--progress-template", "postprocess:C|%(progress.status)s",
                 "--print", "before_dl:T|%(filesize,filesize_approx)s|%(title)s", "--print", "after_move:F|%(filepath)s",
-                "-P", "home:" + (forced ? Path.Combine(temp, "source") : home).Replace("%", "%%"), "-P", "temp:" + temp.Replace("%", "%%"), "-o", "%(title).150B [" + name + "]" + (audio ? "" : "%(height& {}p|)s" + (forced ? "" : "%(vcodec.:4& {}|)s")) + ".%(ext)s" };
+                "-P", "home:" + (forced ? Path.Combine(temp, "source") : home), "-P", "temp:" + temp, "-o", "%(title).150B [" + name + "]" + (audio ? "" : "%(height& {}p|)s" + (forced ? "" : "%(vcodec.:4& {}|)s")) + ".%(ext)s" };
             if (job.Format == "mp3") a.AddRange(new[] { "-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata" });
             else if (job.Format == "m4a") a.AddRange(new[] { "-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a", "--embed-metadata" });
             // yt-dlp copies the sound when it already is what you asked for, and converts it when it is not.
@@ -803,12 +856,13 @@ static class App
     {
         StringBuilder line = new StringBuilder();
         foreach (string a in args) line.Append(line.Length > 0 ? " " : "").Append(Quote(a));
-        Process p = new Process();
+        Family p = new Family();
         p.StartInfo = new ProcessStartInfo(program, line.ToString()) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = dir };
         try { p.Start(); }
         catch (System.ComponentModel.Win32Exception e) { throw new Exception(Path.GetFileNameWithoutExtension(program) + " could not start (error " + e.NativeErrorCode + "). Your antivirus may have blocked it"); }
+        if (Windows) p.Join();
         return p;
     }
 
@@ -829,10 +883,9 @@ static class App
     {
         try
         {
-            if (p.HasExited) return;
-            if (Windows)
-                using (Process k = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true })) { }
-            else p.Kill();
+            Family f = p as Family;
+            if (f != null && f.EndAll()) return;
+            if (!p.HasExited) p.Kill();
         }
         catch (InvalidOperationException) { }
         catch (System.ComponentModel.Win32Exception) { }
@@ -910,10 +963,16 @@ static class App
 
     static string Folder(bool audio)
     {
+#if TEST
+        string home = Path.Combine(Environment.GetEnvironmentVariable("HOME"), audio ? "Music" : "Videos");
+        Directory.CreateDirectory(home);
+        return home;
+#else
         string p = Environment.GetFolderPath(audio ? Environment.SpecialFolder.MyMusic : Environment.SpecialFolder.MyVideos);
         if (string.IsNullOrEmpty(p)) p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         Directory.CreateDirectory(p);
         return p;
+#endif
     }
 
     static double Num(string s)
@@ -962,7 +1021,7 @@ $Button = @'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.0.0
+// @version      3.0.1
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E

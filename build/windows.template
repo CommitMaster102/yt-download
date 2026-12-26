@@ -51,7 +51,8 @@ if (Test-Path -LiteralPath $Exe) {
         Remove-Extra 'yt-dlp.yt-dlp' 'yt-dlp from the first version. Say n if you use the yt-dlp command yourself.'
         Remove-Extra 'yt-dlp.FFmpeg' 'FFmpeg. Say n if you use the ffmpeg command, or another program needs it.'
         Remove-Extra 'DenoLand.Deno' 'Deno. Say n if you use it for coding.'
-        Read-Host '  Removed. Delete the script in OrangeMonkey too. Press Enter to close'
+        Write-Host "`n  Removed. Delete the script in OrangeMonkey too." -ForegroundColor Green
+        Read-Host '  Press Enter to close'
         exit
     }
     if ($pick -ne '1') { exit }

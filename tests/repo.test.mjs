@@ -1,0 +1,49 @@
+// Quick checks of the files themselves.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { ROOT, WINDOWS } from './start.mjs';
+
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const PYTHON = process.env.PYTHON || (WINDOWS ? 'python' : 'python3');
+
+test('dist holds exactly what the sources build', () => {
+  const files = ['YT Download.cmd', 'setup.sh'].map((f) => path.join(ROOT, 'dist', f));
+  const before = files.map((f) => fs.readFileSync(f));
+  execFileSync(PYTHON, [path.join(ROOT, 'build', 'build.py')]);
+  files.forEach((f, i) => assert.ok(before[i].equals(fs.readFileSync(f)), `${path.basename(f)} is old. Run: python3 build/build.py`));
+});
+test('the button and both helpers have the same version', () => {
+  const versions = [read('button', 'button.js').match(/@version\s+(\S+)/)[1], read('helper', 'helper.cs').match(/Version = "(.+?)"/)[1], read('helper', 'helper.py').match(/VERSION = '(.+?)'/)[1]];
+  assert.equal(new Set(versions).size, 1, versions.join());
+});
+test('the button stays small and has no syntax errors', () => {
+  const source = read('button', 'button.js');
+  new vm.Script(source);
+  assert.ok(source.length < 60000, `${source.length} bytes`);
+});
+test('the button loads nothing from other servers and never runs text as code', () => {
+  const source = read('button', 'button.js').replace(/^\s*\/\/.*$/gm, '');
+  assert.equal(source.match(/\beval\(|new Function|innerHTML|document\.write|import\(/), null);
+  const hosts = new Set([...source.matchAll(/https?:\/\/([\w.]+)/g)].map((m) => m[1]));
+  assert.deepEqual([...hosts].sort(), ['127.0.0.1', 'i.ytimg.com', 'www.w3.org', 'www.youtube.com']);
+});
+test('the Python helper works on the version that comes with a Mac', () => {
+  execFileSync(PYTHON, ['-c', 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), feature_version=(3, 8))', path.join(ROOT, 'helper', 'helper.py')]);
+});
+test('no keys or personal folders are in the repo', () => {
+  const files = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').map((f) => f.replace(/^"|"$/g, ''));
+  for (const f of files.filter((x) => fs.existsSync(path.join(ROOT, x)) && x !== 'package-lock.json')) {
+    assert.doesNotMatch(read(f), /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])|C:\\Users\\\w|\/Users\/\w|\/home\/(?!linuxbrew)\w/, f);
+  }
+});
+test('setup.sh has no syntax errors', { skip: WINDOWS }, () => {
+  execFileSync('bash', ['-n', path.join(ROOT, 'dist', 'setup.sh')]);
+});
+test('setup.sh passes shellcheck', { skip: spawnSync('shellcheck', ['--version']).error && 'shellcheck is not installed' }, () => {
+  const r = spawnSync('shellcheck', ['-S', 'warning', path.join(ROOT, 'dist', 'setup.sh')], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout);
+});

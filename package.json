@@ -1,0 +1,15 @@
+{
+  "name": "yt-download-tests",
+  "private": true,
+  "type": "module",
+  "description": "Only for tests and benchmarks. The tool itself needs none of this.",
+  "scripts": {
+    "build": "python3 build/build.py",
+    "test": "node --test tests/repo.test.mjs tests/helper.test.mjs tests/panel.test.mjs",
+    "test:real": "node --test tests/real.test.mjs",
+    "bench": "node bench/bench.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

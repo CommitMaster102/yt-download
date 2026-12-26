@@ -28,7 +28,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.0.0'
+VERSION = '3.0.1'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -286,7 +286,7 @@ async def run_job(job):
                     '--progress-template', 'download:P|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s',
                     '--progress-template', 'postprocess:C|%(progress.status)s',
                     '--print', 'before_dl:T|%(filesize,filesize_approx)s|%(title)s', '--print', 'after_move:F|%(filepath)s',
-                    '-P', 'home:' + (os.path.join(temp, 'source') if forced else home).replace('%', '%%'), '-P', 'temp:' + temp.replace('%', '%%'),
+                    '-P', 'home:' + (os.path.join(temp, 'source') if forced else home), '-P', 'temp:' + temp,
                     '-o', '%(title).150B [' + name + ']' + ('' if sound else '%(height& {}p|)s' + ('' if forced else '%(vcodec.:4& {}|)s')) + '.%(ext)s']
             args += pick_format(job, forced)
             # Reuse what the lookup already learned, so the site is not asked twice.
@@ -742,7 +742,7 @@ def remove_old_engines():
 def folder(sound):
     path = ''
     if not MAC and shutil.which('xdg-user-dir'):
-        path = subprocess.run(['xdg-user-dir', 'MUSIC' if sound else 'VIDEOS'], stdout=subprocess.PIPE).stdout.decode().strip()
+        path = subprocess.run(['xdg-user-dir', 'MUSIC' if sound else 'VIDEOS'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
     if not path or path.rstrip('/') == os.path.expanduser('~').rstrip('/'):
         path = os.path.expanduser('~/Music' if sound else '~/Movies' if MAC else '~/Videos')
     os.makedirs(path, exist_ok=True)

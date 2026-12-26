@@ -1,5 +1,7 @@
 # YT Download
 
+[![CI](https://github.com/CommitMaster102/yt-download/actions/workflows/ci.yml/badge.svg)](https://github.com/CommitMaster102/yt-download/actions/workflows/ci.yml)
+
 A small download button for YouTube and most other video sites. It works inside the page and uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) on your own computer.
 
 ## Install
@@ -30,6 +32,17 @@ python3 build/build.py
 ```
 
 It writes the two setup files in `dist`.
+
+## Tests
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Once. Gets the browser driver for the tests. |
+| `npm test` | Files, helper and panel. No internet, about a minute. |
+| `npm run test:real` | The same helper with the real yt-dlp and FFmpeg. Run the setup first. |
+| `npm run bench` | Speed and memory on your computer, compared with your last `npm run bench -- --save`. |
+
+The tests use their own port, key and folders, so your installed copy is not touched. On GitHub they also install, update and remove the tool on Windows, Mac and Linux. The Mac runs after a merge and once a week, because GitHub has few of them. Add the label `mac` to a pull request to run it there too. Benchmarks do not run there, because those machines change speed from run to run.
 
 ## Mac permissions
 
