@@ -10,6 +10,7 @@ so two requests can never change the same thing at the same time. No locks are n
 import asyncio
 import collections
 import ctypes
+import glob
 import hashlib
 import hmac
 import ipaddress
@@ -28,7 +29,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.1.0'
+VERSION = '3.2.0'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -582,46 +583,65 @@ def show(file):
         subprocess.Popen(['xdg-open', os.path.dirname(file)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'), ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo'),
-            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag'))
+MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'),
+            ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo', 'iikmkjmpaadaobahmlepeloendndfphd'),  # the second one is from Edge's own store
+            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag', 'eeagobfjdenkkddmbclomhiblgggliao'))
+
+# Name, folder on Mac, folder on Linux. The same list for Windows is in helper.cs.
+BROWSERS = (('Brave', 'BraveSoftware/Brave-Browser', 'BraveSoftware/Brave-Browser'),
+            ('Brave Beta', 'BraveSoftware/Brave-Browser-Beta', 'BraveSoftware/Brave-Browser-Beta'),
+            ('Brave Nightly', 'BraveSoftware/Brave-Browser-Nightly', 'BraveSoftware/Brave-Browser-Nightly'),
+            ('Chrome', 'Google/Chrome', 'google-chrome'),
+            ('Edge', 'Microsoft Edge', 'microsoft-edge'),
+            ('Vivaldi', 'Vivaldi', 'vivaldi'),
+            ('Opera', 'com.operasoftware.Opera', 'opera'),
+            ('Opera GX', 'com.operasoftware.OperaGX', 'opera-gx'),
+            ('Arc', 'Arc/User Data', ''),
+            ('Chromium', 'Chromium', 'chromium'))
 
 
 def find_managers():
-    """Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+    """Which browsers are here, and which script managers they have in which profiles.
 
-    None when Brave was not found, because then nobody can say that something is missing.
+    Only looks whether the folders exist, and reads nothing in them.
     """
     home = os.path.expanduser('~')
     if MAC:
         places = [os.path.join(home, 'Library', 'Application Support')]
-    else:
-        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), os.path.join(home, '.var/app/com.brave.Browser/config'),
-                  os.path.join(home, 'snap/brave/current/.config')]
-    found = None
-    for place in places:
-        for channel in ('Brave-Browser', 'Brave-Browser-Beta', 'Brave-Browser-Nightly'):
-            root = os.path.join(place, 'BraveSoftware', channel)
+    else:  # normal packages, Flatpak and Snap
+        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')]
+        places += sorted(glob.glob(os.path.join(glob.escape(home), '.var/app/*/config')))
+        places += [os.path.join(home, 'snap/brave/current/.config'), os.path.join(home, 'snap/chromium/common')]
+    browsers, found = [], []
+    for browser, mac, linux in BROWSERS:
+        for place in places:
+            root = os.path.join(place, mac if MAC else linux)
             try:
-                profiles = sorted(os.listdir(root))
+                profiles = [''] + sorted(os.listdir(root)) if (mac if MAC else linux) else []  # an older Opera has no folder for its only profile
             except OSError:
                 continue
-            found = [] if found is None else found
+            if profiles and browser not in browsers:
+                browsers.append(browser)
             for profile in profiles:
-                for name, number in MANAGERS:
-                    folder = os.path.join(root, profile, 'Extensions', number)
-                    # An empty folder can stay behind after removing an extension
-                    if os.path.isdir(folder) and any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
-                        found.append({'name': name, 'profile': profile + channel[13:].replace('-', ' ')})
-    return found
+                for name, *numbers in MANAGERS:
+                    for number in numbers:
+                        folder = os.path.join(root, profile, 'Extensions', number)
+                        try:
+                            # An empty folder can stay behind after removing an extension
+                            if any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
+                                found.append({'browser': browser, 'name': name, 'profile': profile or 'Default'})
+                        except OSError:
+                            pass
+    return browsers, found
 
 
 def managers_text():
-    found = find_managers()
-    if found is None:
-        return 'Brave was not found, so OrangeMonkey could not be checked.'
+    browsers, found = find_managers()
+    if not browsers:
+        return 'No browser was found in the usual places, so OrangeMonkey could not be checked.'
     if not found:
-        return 'OrangeMonkey is not in Brave yet. The page that opens helps you add it.'
-    return 'Found in Brave: ' + ', '.join('%s (%s)' % (m['name'], m['profile']) for m in found)
+        return 'No script manager in %s yet. The page that opens helps you add one.' % ', '.join(browsers)
+    return 'Found ' + ', '.join('%s in %s (%s)' % (m['name'], m['browser'], m['profile']) for m in found)
 
 
 def setup_page(path):
@@ -638,7 +658,8 @@ def setup_page(path):
         return None
     rest = path[len(start):]
     if rest == 'status':
-        return 'application/json', json.dumps({'button': paired, 'managers': find_managers()})
+        browsers, found = find_managers()
+        return 'application/json', json.dumps({'button': paired, 'browsers': browsers, 'managers': found})
     if rest == 'YT-Download-Button.user.js':
         with open(os.path.join(DIR, 'button.js'), encoding='utf-8') as f:
             return 'text/javascript', f.read().replace('__KEY__', key).replace('__MODE__', 'link' if '--link' in sys.argv or LINKED else 'socket')

@@ -67,7 +67,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.1.0";
+    const string Version = "3.2.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -873,61 +873,77 @@ static class App
 
     static readonly string[][] Managers = {
         new[] { "OrangeMonkey", "ekmeppjgajofkpiofbebgcbohbmfldaf" },
-        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo" },
-        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag" } };
+        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo", "iikmkjmpaadaobahmlepeloendndfphd" }, // the second one is from Edge's own store
+        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag", "eeagobfjdenkkddmbclomhiblgggliao" } };
 
-    // Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
-    // Null when Brave was not found, because then nobody can say that something is missing.
-    static List<string[]> FindManagers()
+    // Name, the variable that holds the base folder, and the folder. The same list for Mac and Linux is in helper.py.
+    static readonly string[][] Browsers = {
+        new[] { "Brave", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser\User Data" },
+        new[] { "Brave Beta", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser-Beta\User Data" },
+        new[] { "Brave Nightly", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser-Nightly\User Data" },
+        new[] { "Chrome", "LOCALAPPDATA", @"Google\Chrome\User Data" },
+        new[] { "Edge", "LOCALAPPDATA", @"Microsoft\Edge\User Data" },
+        new[] { "Vivaldi", "LOCALAPPDATA", @"Vivaldi\User Data" },
+        new[] { "Opera", "APPDATA", @"Opera Software\Opera Stable" },
+        new[] { "Opera GX", "APPDATA", @"Opera Software\Opera GX Stable" },
+        new[] { "Chromium", "LOCALAPPDATA", @"Chromium\User Data" } };
+
+    // Which browsers are here, and which script managers they have in which profiles.
+    // Only looks whether the folders exist, and reads nothing in them.
+    static void FindManagers(List<string> browsers, List<string[]> found)
     {
-        List<string[]> found = null;
-        foreach (string channel in new[] { "Brave-Browser", "Brave-Browser-Beta", "Brave-Browser-Nightly" })
+        foreach (string[] b in Browsers)
         {
-            string root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "BraveSoftware", channel, "User Data");
+            string root = Path.Combine(Environment.GetEnvironmentVariable(b[1]) ?? "", b[2].Replace('\\', Path.DirectorySeparatorChar));
             if (!Directory.Exists(root)) continue;
-            if (found == null) found = new List<string[]>();
+            browsers.Add(b[0]);
             try
             {
-                string[] profiles = Directory.GetDirectories(root);
-                Array.Sort(profiles, StringComparer.Ordinal);
+                List<string> profiles = new List<string>(Directory.GetDirectories(root));
+                profiles.Sort(StringComparer.Ordinal);
+                profiles.Insert(0, root); // an older Opera has no folder for its only profile
                 foreach (string profile in profiles)
                     foreach (string[] m in Managers)
-                    {
-                        string folder = Path.Combine(profile, "Extensions", m[1]);
-                        // An empty folder can stay behind after removing an extension
-                        if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
-                            found.Add(new[] { m[0], Path.GetFileName(profile) + channel.Substring(13).Replace("-", " ") });
-                    }
+                        for (int i = 1; i < m.Length; i++)
+                        {
+                            string folder = Path.Combine(profile, "Extensions", m[i]);
+                            // An empty folder can stay behind after removing an extension
+                            if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
+                                found.Add(new[] { b[0], m[0], profile == root ? "Default" : Path.GetFileName(profile) });
+                        }
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-        return found;
     }
 
     static string ManagersJson()
     {
-        List<string[]> found = FindManagers();
-        if (found == null) return "null";
-        StringBuilder b = new StringBuilder("[");
-        foreach (string[] m in found) b.Append(b.Length > 1 ? "," : "").Append("{\"name\":").Append(J(m[0])).Append(",\"profile\":").Append(J(m[1])).Append('}');
+        List<string> browsers = new List<string>(); List<string[]> found = new List<string[]>();
+        FindManagers(browsers, found);
+        StringBuilder b = new StringBuilder("\"browsers\":[");
+        for (int i = 0; i < browsers.Count; i++) b.Append(i > 0 ? "," : "").Append(J(browsers[i]));
+        b.Append("],\"managers\":[");
+        for (int i = 0; i < found.Count; i++)
+            b.Append(i > 0 ? "," : "").Append("{\"browser\":").Append(J(found[i][0])).Append(",\"name\":").Append(J(found[i][1])).Append(",\"profile\":").Append(J(found[i][2])).Append('}');
         return b.Append(']').ToString();
     }
 
     static string ManagersText()
     {
-        List<string[]> found = FindManagers();
-        if (found == null) return "Brave was not found, so OrangeMonkey could not be checked.";
-        if (found.Count == 0) return "OrangeMonkey is not in Brave yet. The page that opens helps you add it.";
+        List<string> browsers = new List<string>(); List<string[]> found = new List<string[]>();
+        FindManagers(browsers, found);
+        if (browsers.Count == 0) return "No browser was found in the usual places, so OrangeMonkey could not be checked.";
+        if (found.Count == 0) return "No script manager in " + string.Join(", ", browsers.ToArray()) + " yet. The page that opens helps you add one.";
         List<string> parts = new List<string>();
-        foreach (string[] m in found) parts.Add(m[0] + " (" + m[1] + ")");
-        return "Found in Brave: " + string.Join(", ", parts.ToArray());
+        foreach (string[] m in found) parts.Add(m[1] + " in " + m[0] + " (" + m[2] + ")");
+        return "Found " + string.Join(", ", parts.ToArray());
     }
 
     // ---------- setup page ----------
 
     static string SetupPage(string rest, ref string type, ref int code)
     {
-        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + ",\"managers\":" + ManagersJson() + "}"; }
+        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + "," + ManagersJson() + "}"; }
         if (rest == "YT-Download-Button.user.js")
         {
             type = "text/javascript; charset=utf-8";

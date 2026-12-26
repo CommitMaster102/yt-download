@@ -264,23 +264,35 @@ describe('finding the script manager', () => {
     status = async () => (await fetch(`${BASE}/setup/${address}/status`)).json();
   });
   after(() => h.stop());
-  const add = (profile, id, version = '1.0_0') => fs.mkdirSync(path.join(h.brave, profile, 'Extensions', id, version), { recursive: true });
+  const add = (browser, profile, id, version = '1.0_0') => fs.mkdirSync(path.join(h.browsers[browser], profile, 'Extensions', id, version), { recursive: true });
 
-  test('without Brave it says that it cannot know', async () => {
-    assert.equal((await status()).managers, null);
+  test('without a browser it says that it cannot know', async () => {
+    const { browsers, managers } = await status();
+    assert.deepEqual([browsers, managers], [[], []]);
     assert.match(await ask(['--managers']), /could not be checked/);
   });
-  test('Brave without one', async () => {
-    add('Default', 'aaaabbbbccccddddaaaabbbbccccdddd');
-    add('Default', ORANGE, ''); // an empty folder can stay behind after removing it
-    assert.deepEqual((await status()).managers, []);
-    assert.match(await ask(['--managers']), /not in Brave yet/);
+  test('browsers without one', async () => {
+    add('Brave', 'Default', 'aaaabbbbccccddddaaaabbbbccccdddd');
+    add('Brave', 'Default', ORANGE, ''); // an empty folder can stay behind after removing it
+    add('Edge', 'Default', 'aaaabbbbccccddddaaaabbbbccccdddd');
+    const { browsers, managers } = await status();
+    assert.deepEqual([browsers, managers], [['Brave', 'Edge'], []]);
+    assert.match(await ask(['--managers']), /No script manager in Brave, Edge yet/);
   });
-  test('names every profile that has one, while the page is open', async () => {
-    add('Profile 2', ORANGE);
-    add('Default', TAMPER);
-    assert.deepEqual((await status()).managers, [{ name: 'Tampermonkey', profile: 'Default' }, { name: 'OrangeMonkey', profile: 'Profile 2' }]);
-    assert.equal(await ask(['--managers']), 'Found in Brave: Tampermonkey (Default), OrangeMonkey (Profile 2)');
+  test('names every browser and profile that has one, while the page is open', async () => {
+    add('Brave', 'Profile 2', ORANGE);
+    add('Brave', 'Default', TAMPER);
+    add('Edge', 'Default', 'iikmkjmpaadaobahmlepeloendndfphd'); // the one from Edge's own store
+    const { managers } = await status();
+    assert.deepEqual(managers.map((m) => Object.values(m).join()), ['Brave,Tampermonkey,Default', 'Brave,OrangeMonkey,Profile 2', 'Edge,Tampermonkey,Default']);
+    assert.equal(await ask(['--managers']), 'Found Tampermonkey in Brave (Default), OrangeMonkey in Brave (Profile 2), Tampermonkey in Edge (Default)');
+  });
+  test('knows the other browsers, also an old Opera without profile folders', async () => {
+    for (const b of ['Chrome', 'Vivaldi', 'Opera GX', 'Chromium']) add(b, 'Default', ORANGE);
+    add('Opera', '', ORANGE);
+    const { browsers, managers } = await status();
+    assert.deepEqual(browsers, ['Brave', 'Chrome', 'Edge', 'Vivaldi', 'Opera', 'Opera GX', 'Chromium']);
+    for (const b of ['Chrome', 'Vivaldi', 'Opera', 'Opera GX', 'Chromium']) assert.deepEqual(managers.filter((m) => m.browser === b).map((m) => m.name + m.profile), ['OrangeMonkeyDefault'], b);
   });
   test('knows an old button from the new one', async () => {
     const { version } = await api('/ping'); // the test itself sends no version, like an old button

@@ -114,6 +114,7 @@ so two requests can never change the same thing at the same time. No locks are n
 import asyncio
 import collections
 import ctypes
+import glob
 import hashlib
 import hmac
 import ipaddress
@@ -132,7 +133,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.1.0'
+VERSION = '3.2.0'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -686,46 +687,65 @@ def show(file):
         subprocess.Popen(['xdg-open', os.path.dirname(file)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'), ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo'),
-            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag'))
+MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'),
+            ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo', 'iikmkjmpaadaobahmlepeloendndfphd'),  # the second one is from Edge's own store
+            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag', 'eeagobfjdenkkddmbclomhiblgggliao'))
+
+# Name, folder on Mac, folder on Linux. The same list for Windows is in helper.cs.
+BROWSERS = (('Brave', 'BraveSoftware/Brave-Browser', 'BraveSoftware/Brave-Browser'),
+            ('Brave Beta', 'BraveSoftware/Brave-Browser-Beta', 'BraveSoftware/Brave-Browser-Beta'),
+            ('Brave Nightly', 'BraveSoftware/Brave-Browser-Nightly', 'BraveSoftware/Brave-Browser-Nightly'),
+            ('Chrome', 'Google/Chrome', 'google-chrome'),
+            ('Edge', 'Microsoft Edge', 'microsoft-edge'),
+            ('Vivaldi', 'Vivaldi', 'vivaldi'),
+            ('Opera', 'com.operasoftware.Opera', 'opera'),
+            ('Opera GX', 'com.operasoftware.OperaGX', 'opera-gx'),
+            ('Arc', 'Arc/User Data', ''),
+            ('Chromium', 'Chromium', 'chromium'))
 
 
 def find_managers():
-    """Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+    """Which browsers are here, and which script managers they have in which profiles.
 
-    None when Brave was not found, because then nobody can say that something is missing.
+    Only looks whether the folders exist, and reads nothing in them.
     """
     home = os.path.expanduser('~')
     if MAC:
         places = [os.path.join(home, 'Library', 'Application Support')]
-    else:
-        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), os.path.join(home, '.var/app/com.brave.Browser/config'),
-                  os.path.join(home, 'snap/brave/current/.config')]
-    found = None
-    for place in places:
-        for channel in ('Brave-Browser', 'Brave-Browser-Beta', 'Brave-Browser-Nightly'):
-            root = os.path.join(place, 'BraveSoftware', channel)
+    else:  # normal packages, Flatpak and Snap
+        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')]
+        places += sorted(glob.glob(os.path.join(glob.escape(home), '.var/app/*/config')))
+        places += [os.path.join(home, 'snap/brave/current/.config'), os.path.join(home, 'snap/chromium/common')]
+    browsers, found = [], []
+    for browser, mac, linux in BROWSERS:
+        for place in places:
+            root = os.path.join(place, mac if MAC else linux)
             try:
-                profiles = sorted(os.listdir(root))
+                profiles = [''] + sorted(os.listdir(root)) if (mac if MAC else linux) else []  # an older Opera has no folder for its only profile
             except OSError:
                 continue
-            found = [] if found is None else found
+            if profiles and browser not in browsers:
+                browsers.append(browser)
             for profile in profiles:
-                for name, number in MANAGERS:
-                    folder = os.path.join(root, profile, 'Extensions', number)
-                    # An empty folder can stay behind after removing an extension
-                    if os.path.isdir(folder) and any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
-                        found.append({'name': name, 'profile': profile + channel[13:].replace('-', ' ')})
-    return found
+                for name, *numbers in MANAGERS:
+                    for number in numbers:
+                        folder = os.path.join(root, profile, 'Extensions', number)
+                        try:
+                            # An empty folder can stay behind after removing an extension
+                            if any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
+                                found.append({'browser': browser, 'name': name, 'profile': profile or 'Default'})
+                        except OSError:
+                            pass
+    return browsers, found
 
 
 def managers_text():
-    found = find_managers()
-    if found is None:
-        return 'Brave was not found, so OrangeMonkey could not be checked.'
+    browsers, found = find_managers()
+    if not browsers:
+        return 'No browser was found in the usual places, so OrangeMonkey could not be checked.'
     if not found:
-        return 'OrangeMonkey is not in Brave yet. The page that opens helps you add it.'
-    return 'Found in Brave: ' + ', '.join('%s (%s)' % (m['name'], m['profile']) for m in found)
+        return 'No script manager in %s yet. The page that opens helps you add one.' % ', '.join(browsers)
+    return 'Found ' + ', '.join('%s in %s (%s)' % (m['name'], m['browser'], m['profile']) for m in found)
 
 
 def setup_page(path):
@@ -742,7 +762,8 @@ def setup_page(path):
         return None
     rest = path[len(start):]
     if rest == 'status':
-        return 'application/json', json.dumps({'button': paired, 'managers': find_managers()})
+        browsers, found = find_managers()
+        return 'application/json', json.dumps({'button': paired, 'browsers': browsers, 'managers': found})
     if rest == 'YT-Download-Button.user.js':
         with open(os.path.join(DIR, 'button.js'), encoding='utf-8') as f:
             return 'text/javascript', f.read().replace('__KEY__', key).replace('__MODE__', 'link' if '--link' in sys.argv or LINKED else 'socket')
@@ -959,7 +980,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.1.0
+// @version      3.2.0
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E
@@ -977,7 +998,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 
   const BASE = 'http://127.0.0.1:47813';
   const KEY = '__KEY__';
-  const VERSION = '3.1.0'; // same as above, so the setup page can tell an old button from the new one
+  const VERSION = '3.2.0'; // same as above, so the setup page can tell an old button from the new one
   // On Mac and Linux the system starts the helper when we connect. On Windows a ytdl: link starts it.
   const SOCKET = '__MODE__' === 'socket';
   const HOST = location.hostname;
@@ -1369,7 +1390,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
         return `The site has no ${FORCED[kind]} at this size, so your PC converts the ${v} version. ${kind === 'h264' ? 'Plays everywhere, but the file is usually bigger.' : v === 'H.264' ? 'Usually a smaller file.' : 'The file can get bigger.'} Takes longer and loses a little quality.`;
       }
       const got = v ? `${v}${a ? ' + ' + a : ''}. ` : '';
-      if (kind === 'small') return got + (v === 'H.264' ? 'This is all the site has at this size, so it plays everywhere too.' : 'Same quality in less space. Plays in Brave and VLC. Old TVs and phones may not play it.');
+      if (kind === 'small') return got + (v === 'H.264' ? 'This is all the site has at this size, so it plays everywhere too.' : 'Same quality in less space. Plays in your browser and VLC. Old TVs and phones may not play it.');
       return got + (v && v !== 'H.264' ? 'The site has no H.264 at this size, so old devices may not play it. 1080p or lower is safer.' : 'Plays on almost everything. The file is bigger.');
     }
 
@@ -1510,7 +1531,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
       if (list) goToCurrent();
       if (mixReady) return clearTimeout(slow);
       try {
-        await ready(launch, () => { if (mine === visit) { busy = 'Brave may ask to open the helper. Tick "Always allow" and click Open.'; draw(); } });
+        await ready(launch, () => { if (mine === visit) { busy = 'Your browser may ask to open the helper. Tick "Always allow" and click Open.'; draw(); } });
         if (mine !== visit) return;
         poll();
         const answer = await api('/probe', { url, list: list ? 1 : 0 }, 95000);
@@ -1760,7 +1781,8 @@ cat > "$DIR/setup.html" <<'YTDL_PAGE_END'
 <main>
   <section id="missing" hidden>
     <h1>First, get OrangeMonkey</h1>
-    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <p>The button needs a script manager, and <span class="browser">this browser</span> has none yet. This page goes on by itself when you have added it.</p>
+    <p id="other" hidden></p>
     <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
     <p>Tampermonkey works too. <button id="have">I already have one</button></p>
   </section>
@@ -1775,8 +1797,8 @@ cat > "$DIR/setup.html" <<'YTDL_PAGE_END'
     <div class="box" id="stuck" hidden>
       Not connected yet. The usual reasons:
       <ul>
-        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
-        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code><span class="scheme">chrome</span>://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code><span class="scheme">chrome</span>://version</code>.</li>
         <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
       </ul>
       Then <button id="again">check again</button>.
@@ -1791,18 +1813,39 @@ cat > "$DIR/setup.html" <<'YTDL_PAGE_END'
   const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
   const opened = Date.now();
 
-  function draw({ button, managers }) {
+  // Which browser this is. Empty when it cannot be known for sure: then the page never claims that something is missing.
+  function thisBrowser(browsers) {
+    const agent = navigator.userAgent;
+    const brands = ((navigator.userAgentData || {}).brands || []).map((b) => b.brand).join();
+    if (navigator.brave) return 'Brave';
+    if (/Edg\//.test(agent)) return 'Edge';
+    if (/OPR\//.test(agent)) return browsers.includes('Opera') && browsers.includes('Opera GX') ? '' : browsers.includes('Opera GX') ? 'Opera GX' : 'Opera';
+    if (/Vivaldi/.test(agent + brands)) return 'Vivaldi';
+    // Vivaldi and Arc say that they are Chrome
+    if (/Google Chrome/.test(brands)) return browsers.includes('Vivaldi') || browsers.includes('Arc') ? '' : 'Chrome';
+    return '';
+  }
+  const SCHEME = { Brave: 'brave', Edge: 'edge', Vivaldi: 'vivaldi', Opera: 'opera', 'Opera GX': 'opera' };
+
+  function draw({ button, browsers, managers }) {
     if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
-    // Only Brave's own folders are known, so in another browser nothing can be missing
-    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    const here = thisBrowser(browsers);
+    const isHere = (b) => b === here || (here === 'Brave' && b.startsWith('Brave ')); // Beta and Nightly look the same from in here
+    const mine = here ? managers.filter((m) => isHere(m.browser)) : managers;
+    const none = !!here && browsers.some(isHere) && !mine.length && !memory.get('have');
+    const list = (all) => all.map((m) => `${m.name} in ${m.browser} (${m.profile})`).join(', ');
+    for (const n of document.querySelectorAll('.browser')) n.textContent = here || 'this browser';
+    for (const n of document.querySelectorAll('.scheme')) n.textContent = SCHEME[here] || 'chrome';
+    $('other').hidden = !managers.length;
+    $('other').textContent = `You do have ${list(managers)}. You can also open this page there.`;
     $('missing').hidden = !none;
     $('add').hidden = none;
-    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    const names = [...new Set(mine.map((m) => m.name))];
     for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
-    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    const places = list(mine);
     $('found').hidden = !places;
     $('found').textContent = `Found ${places}.`;
-    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    $('where').textContent = places ? `You have ${places}.` : 'The script manager must be in the profile you are using now.';
     if (button === 'old') $('title').textContent = 'Update the button';
     const stuck = memory.get('clicked') && Date.now() - opened > 3000;
     $('stuck').hidden = !stuck;

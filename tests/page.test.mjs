@@ -7,21 +7,25 @@ import { launch } from './browser.mjs';
 import { ROOT, until } from './start.mjs';
 
 const html = fs.readFileSync(path.join(ROOT, 'button', 'setup.html'), 'utf8');
-const ORANGE = { name: 'OrangeMonkey', profile: 'Default' };
+const ORANGE = { browser: 'Brave', name: 'OrangeMonkey', profile: 'Default' };
+const AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
 let browser;
 before(async () => { browser = await launch(); });
 after(() => browser.close());
 
 /** state is what the helper answers, and the test may change it at any time */
-const on = (state, { brave = true } = {}, run) => async () => {
-  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+const on = (state, { brave = true, agent = '', brand = 'Chromium' } = {}, run) => async () => {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], userAgent: `${AGENT} ${agent}`.trim() });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  if (brave) await page.addInitScript(() => { navigator.brave = {}; });
+  await page.addInitScript(([isBrave, name]) => {
+    if (isBrave) navigator.brave = {};
+    Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: name }] } });
+  }, [brave, brand]);
   await page.route('**/*', (r) => {
     const { pathname } = new URL(r.request().url());
-    if (pathname.endsWith('/status')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(state) });
+    if (pathname.endsWith('/status')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ browsers: ['Brave'], ...state }) });
     if (pathname.endsWith('.user.js')) return r.fulfill({ contentType: 'text/plain', body: 'the script' });
     return r.fulfill({ contentType: 'text/html', body: html });
   });
@@ -40,7 +44,7 @@ describe('setup page', { concurrency: 4 }, () => {
     await hidden('One last step');
     assert.match(await page.locator('#get').getAttribute('href'), /^https:\/\/chromewebstore\.google\.com\/detail\/orangemonkey\/ekmeppjgajofkpiofbebgcbohbmfldaf$/);
     fresh.managers = [ORANGE];
-    await sees('Found OrangeMonkey in Default.');
+    await sees('Found OrangeMonkey in Brave (Default).');
     await hidden('First, get OrangeMonkey');
   }));
   test('"I already have one" skips that step', on({ button: 'no', managers: [] }, {}, async ({ page, sees }) => {
@@ -50,16 +54,23 @@ describe('setup page', { concurrency: 4 }, () => {
     await new Promise((r) => setTimeout(r, 1300)); // the next check must not bring it back
     await sees('One last step');
   }));
-  for (const [name, managers, options] of [['when Brave was not found', null, {}], ['in another browser', [], { brave: false }]]) {
-    test(`never claims that something is missing ${name}`, on({ button: 'no', managers }, options, async ({ sees, hidden }) => {
+  for (const [name, browsers, options] of [['when no browser was found', [], {}], ['in a browser it does not know', ['Brave'], { brave: false }], ['when Chrome could also be Vivaldi', ['Chrome', 'Vivaldi'], { brave: false, brand: 'Google Chrome' }]]) {
+    test(`never claims that something is missing ${name}`, on({ button: 'no', browsers, managers: [] }, options, async ({ sees, hidden }) => {
       await sees('Add to OrangeMonkey');
       await hidden('First, get OrangeMonkey');
     }));
   }
-  test('uses the name of the one you have', on({ button: 'no', managers: [{ name: 'Tampermonkey', profile: 'Profile 1' }] }, {}, async ({ sees, hidden }) => {
+  test('uses the name of the one you have', on({ button: 'no', managers: [{ browser: 'Brave', name: 'Tampermonkey', profile: 'Profile 1' }] }, {}, async ({ sees, hidden }) => {
     await sees('Add to Tampermonkey');
     await hidden('OrangeMonkey');
   }));
+  for (const [name, options, address] of [['Chrome', { brand: 'Google Chrome' }, 'chrome'], ['Edge', { agent: 'Edg/159.0.0.0' }, 'edge'], ['Opera', { agent: 'OPR/140.0.0.0' }, 'opera'], ['Vivaldi', { brand: 'Vivaldi' }, 'vivaldi']]) {
+    test(`knows ${name}, and does not count what only Brave has`, on({ button: 'no', browsers: ['Brave', name], managers: [ORANGE] }, { brave: false, ...options }, async ({ page, sees }) => {
+      await sees(`${name} has none yet`);
+      await sees('You do have OrangeMonkey in Brave (Default).');
+      assert.equal(await page.locator('.scheme').first().textContent(), address);
+    }));
+  }
   const stuck = { button: 'no', managers: [ORANGE] };
   test('gives the reasons when it does not connect, and stops when it does', on(stuck, {}, async ({ page, sees, hidden, install }) => {
     await sees('One last step');
@@ -67,7 +78,7 @@ describe('setup page', { concurrency: 4 }, () => {
     await install();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // coming back from the install page
     await sees('Allow User Scripts is off.');
-    await sees('Brave has OrangeMonkey in Default.');
+    await sees('You have OrangeMonkey in Brave (Default).');
     stuck.button = 'yes';
     await sees('Connected.');
     await hidden('Allow User Scripts');

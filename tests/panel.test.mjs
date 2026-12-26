@@ -97,7 +97,7 @@ describe('starting the helper', TOGETHER, () => {
       assert.equal(page.launches, 1);
     } finally { await page.close(); }
   });
-  test('explains what to do when Brave asks', on(WATCH + A, { helper: () => { throw new Error(); } }, async (page) => {
+  test('explains what to do when the browser asks', on(WATCH + A, { helper: () => { throw new Error(); } }, async (page) => {
     await page.button.click();
     await shows(page, 'Always allow');
   }));

@@ -21,7 +21,8 @@
 <main>
   <section id="missing" hidden>
     <h1>First, get OrangeMonkey</h1>
-    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <p>The button needs a script manager, and <span class="browser">this browser</span> has none yet. This page goes on by itself when you have added it.</p>
+    <p id="other" hidden></p>
     <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
     <p>Tampermonkey works too. <button id="have">I already have one</button></p>
   </section>
@@ -36,8 +37,8 @@
     <div class="box" id="stuck" hidden>
       Not connected yet. The usual reasons:
       <ul>
-        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
-        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code><span class="scheme">chrome</span>://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code><span class="scheme">chrome</span>://version</code>.</li>
         <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
       </ul>
       Then <button id="again">check again</button>.
@@ -52,18 +53,39 @@
   const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
   const opened = Date.now();
 
-  function draw({ button, managers }) {
+  // Which browser this is. Empty when it cannot be known for sure: then the page never claims that something is missing.
+  function thisBrowser(browsers) {
+    const agent = navigator.userAgent;
+    const brands = ((navigator.userAgentData || {}).brands || []).map((b) => b.brand).join();
+    if (navigator.brave) return 'Brave';
+    if (/Edg\//.test(agent)) return 'Edge';
+    if (/OPR\//.test(agent)) return browsers.includes('Opera') && browsers.includes('Opera GX') ? '' : browsers.includes('Opera GX') ? 'Opera GX' : 'Opera';
+    if (/Vivaldi/.test(agent + brands)) return 'Vivaldi';
+    // Vivaldi and Arc say that they are Chrome
+    if (/Google Chrome/.test(brands)) return browsers.includes('Vivaldi') || browsers.includes('Arc') ? '' : 'Chrome';
+    return '';
+  }
+  const SCHEME = { Brave: 'brave', Edge: 'edge', Vivaldi: 'vivaldi', Opera: 'opera', 'Opera GX': 'opera' };
+
+  function draw({ button, browsers, managers }) {
     if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
-    // Only Brave's own folders are known, so in another browser nothing can be missing
-    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    const here = thisBrowser(browsers);
+    const isHere = (b) => b === here || (here === 'Brave' && b.startsWith('Brave ')); // Beta and Nightly look the same from in here
+    const mine = here ? managers.filter((m) => isHere(m.browser)) : managers;
+    const none = !!here && browsers.some(isHere) && !mine.length && !memory.get('have');
+    const list = (all) => all.map((m) => `${m.name} in ${m.browser} (${m.profile})`).join(', ');
+    for (const n of document.querySelectorAll('.browser')) n.textContent = here || 'this browser';
+    for (const n of document.querySelectorAll('.scheme')) n.textContent = SCHEME[here] || 'chrome';
+    $('other').hidden = !managers.length;
+    $('other').textContent = `You do have ${list(managers)}. You can also open this page there.`;
     $('missing').hidden = !none;
     $('add').hidden = none;
-    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    const names = [...new Set(mine.map((m) => m.name))];
     for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
-    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    const places = list(mine);
     $('found').hidden = !places;
     $('found').textContent = `Found ${places}.`;
-    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    $('where').textContent = places ? `You have ${places}.` : 'The script manager must be in the profile you are using now.';
     if (button === 'old') $('title').textContent = 'Update the button';
     const stuck = memory.get('clicked') && Date.now() - opened > 3000;
     $('stuck').hidden = !stuck;

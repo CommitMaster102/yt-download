@@ -86,16 +86,25 @@ export async function start(options = {}) {
 
   const log = path.join(dir, 'log');
   fs.mkdirSync(log);
-  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: path.join(home, 'Local') };
+  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: path.join(home, 'Local'), APPDATA: path.join(home, 'Roaming') };
   if (!o.engine) {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
     env[key] = programs() + path.delimiter + env[key];
   }
   const launch = (args = o.args) => spawn(command[0], [...command.slice(1), ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  // Where Brave keeps its profiles on this system
-  const brave = KIND === 'cs' ? path.join(home, 'Local', 'BraveSoftware', 'Brave-Browser', 'User Data')
-    : path.join(home, ...(process.platform === 'darwin' ? ['Library', 'Application Support'] : ['.config']), 'BraveSoftware', 'Brave-Browser');
-  const h = { dir, home, brave, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
+  // Where browsers keep their profiles on this system
+  const at = KIND === 'cs' ? 0 : process.platform === 'darwin' ? 1 : 2;
+  const place = [home, path.join(home, 'Library', 'Application Support'), path.join(home, '.config')][at];
+  const browsers = Object.fromEntries(Object.entries({
+    Brave: ['Local/BraveSoftware/Brave-Browser/User Data', 'BraveSoftware/Brave-Browser', 'BraveSoftware/Brave-Browser'],
+    Chrome: ['Local/Google/Chrome/User Data', 'Google/Chrome', 'google-chrome'],
+    Edge: ['Local/Microsoft/Edge/User Data', 'Microsoft Edge', 'microsoft-edge'],
+    Vivaldi: ['Local/Vivaldi/User Data', 'Vivaldi', 'vivaldi'],
+    Opera: ['Roaming/Opera Software/Opera Stable', 'com.operasoftware.Opera', 'opera'],
+    'Opera GX': ['Roaming/Opera Software/Opera GX Stable', 'com.operasoftware.OperaGX', 'opera-gx'],
+    Chromium: ['Local/Chromium/User Data', 'Chromium', 'chromium'],
+  }).map(([name, where]) => [name, path.join(place, where[at])]));
+  const h = { dir, home, browsers, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
   h.process = launch();
   h.exited = new Promise((r) => h.process.on('exit', r));
   for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });

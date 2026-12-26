@@ -132,7 +132,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.1.0";
+    const string Version = "3.2.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -938,61 +938,77 @@ static class App
 
     static readonly string[][] Managers = {
         new[] { "OrangeMonkey", "ekmeppjgajofkpiofbebgcbohbmfldaf" },
-        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo" },
-        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag" } };
+        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo", "iikmkjmpaadaobahmlepeloendndfphd" }, // the second one is from Edge's own store
+        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag", "eeagobfjdenkkddmbclomhiblgggliao" } };
 
-    // Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
-    // Null when Brave was not found, because then nobody can say that something is missing.
-    static List<string[]> FindManagers()
+    // Name, the variable that holds the base folder, and the folder. The same list for Mac and Linux is in helper.py.
+    static readonly string[][] Browsers = {
+        new[] { "Brave", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser\User Data" },
+        new[] { "Brave Beta", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser-Beta\User Data" },
+        new[] { "Brave Nightly", "LOCALAPPDATA", @"BraveSoftware\Brave-Browser-Nightly\User Data" },
+        new[] { "Chrome", "LOCALAPPDATA", @"Google\Chrome\User Data" },
+        new[] { "Edge", "LOCALAPPDATA", @"Microsoft\Edge\User Data" },
+        new[] { "Vivaldi", "LOCALAPPDATA", @"Vivaldi\User Data" },
+        new[] { "Opera", "APPDATA", @"Opera Software\Opera Stable" },
+        new[] { "Opera GX", "APPDATA", @"Opera Software\Opera GX Stable" },
+        new[] { "Chromium", "LOCALAPPDATA", @"Chromium\User Data" } };
+
+    // Which browsers are here, and which script managers they have in which profiles.
+    // Only looks whether the folders exist, and reads nothing in them.
+    static void FindManagers(List<string> browsers, List<string[]> found)
     {
-        List<string[]> found = null;
-        foreach (string channel in new[] { "Brave-Browser", "Brave-Browser-Beta", "Brave-Browser-Nightly" })
+        foreach (string[] b in Browsers)
         {
-            string root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "BraveSoftware", channel, "User Data");
+            string root = Path.Combine(Environment.GetEnvironmentVariable(b[1]) ?? "", b[2].Replace('\\', Path.DirectorySeparatorChar));
             if (!Directory.Exists(root)) continue;
-            if (found == null) found = new List<string[]>();
+            browsers.Add(b[0]);
             try
             {
-                string[] profiles = Directory.GetDirectories(root);
-                Array.Sort(profiles, StringComparer.Ordinal);
+                List<string> profiles = new List<string>(Directory.GetDirectories(root));
+                profiles.Sort(StringComparer.Ordinal);
+                profiles.Insert(0, root); // an older Opera has no folder for its only profile
                 foreach (string profile in profiles)
                     foreach (string[] m in Managers)
-                    {
-                        string folder = Path.Combine(profile, "Extensions", m[1]);
-                        // An empty folder can stay behind after removing an extension
-                        if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
-                            found.Add(new[] { m[0], Path.GetFileName(profile) + channel.Substring(13).Replace("-", " ") });
-                    }
+                        for (int i = 1; i < m.Length; i++)
+                        {
+                            string folder = Path.Combine(profile, "Extensions", m[i]);
+                            // An empty folder can stay behind after removing an extension
+                            if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
+                                found.Add(new[] { b[0], m[0], profile == root ? "Default" : Path.GetFileName(profile) });
+                        }
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-        return found;
     }
 
     static string ManagersJson()
     {
-        List<string[]> found = FindManagers();
-        if (found == null) return "null";
-        StringBuilder b = new StringBuilder("[");
-        foreach (string[] m in found) b.Append(b.Length > 1 ? "," : "").Append("{\"name\":").Append(J(m[0])).Append(",\"profile\":").Append(J(m[1])).Append('}');
+        List<string> browsers = new List<string>(); List<string[]> found = new List<string[]>();
+        FindManagers(browsers, found);
+        StringBuilder b = new StringBuilder("\"browsers\":[");
+        for (int i = 0; i < browsers.Count; i++) b.Append(i > 0 ? "," : "").Append(J(browsers[i]));
+        b.Append("],\"managers\":[");
+        for (int i = 0; i < found.Count; i++)
+            b.Append(i > 0 ? "," : "").Append("{\"browser\":").Append(J(found[i][0])).Append(",\"name\":").Append(J(found[i][1])).Append(",\"profile\":").Append(J(found[i][2])).Append('}');
         return b.Append(']').ToString();
     }
 
     static string ManagersText()
     {
-        List<string[]> found = FindManagers();
-        if (found == null) return "Brave was not found, so OrangeMonkey could not be checked.";
-        if (found.Count == 0) return "OrangeMonkey is not in Brave yet. The page that opens helps you add it.";
+        List<string> browsers = new List<string>(); List<string[]> found = new List<string[]>();
+        FindManagers(browsers, found);
+        if (browsers.Count == 0) return "No browser was found in the usual places, so OrangeMonkey could not be checked.";
+        if (found.Count == 0) return "No script manager in " + string.Join(", ", browsers.ToArray()) + " yet. The page that opens helps you add one.";
         List<string> parts = new List<string>();
-        foreach (string[] m in found) parts.Add(m[0] + " (" + m[1] + ")");
-        return "Found in Brave: " + string.Join(", ", parts.ToArray());
+        foreach (string[] m in found) parts.Add(m[1] + " in " + m[0] + " (" + m[2] + ")");
+        return "Found " + string.Join(", ", parts.ToArray());
     }
 
     // ---------- setup page ----------
 
     static string SetupPage(string rest, ref string type, ref int code)
     {
-        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + ",\"managers\":" + ManagersJson() + "}"; }
+        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + "," + ManagersJson() + "}"; }
         if (rest == "YT-Download-Button.user.js")
         {
             type = "text/javascript; charset=utf-8";
@@ -1076,7 +1092,7 @@ $Button = @'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.1.0
+// @version      3.2.0
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E
@@ -1094,7 +1110,7 @@ $Button = @'
 
   const BASE = 'http://127.0.0.1:47813';
   const KEY = '__KEY__';
-  const VERSION = '3.1.0'; // same as above, so the setup page can tell an old button from the new one
+  const VERSION = '3.2.0'; // same as above, so the setup page can tell an old button from the new one
   // On Mac and Linux the system starts the helper when we connect. On Windows a ytdl: link starts it.
   const SOCKET = '__MODE__' === 'socket';
   const HOST = location.hostname;
@@ -1486,7 +1502,7 @@ $Button = @'
         return `The site has no ${FORCED[kind]} at this size, so your PC converts the ${v} version. ${kind === 'h264' ? 'Plays everywhere, but the file is usually bigger.' : v === 'H.264' ? 'Usually a smaller file.' : 'The file can get bigger.'} Takes longer and loses a little quality.`;
       }
       const got = v ? `${v}${a ? ' + ' + a : ''}. ` : '';
-      if (kind === 'small') return got + (v === 'H.264' ? 'This is all the site has at this size, so it plays everywhere too.' : 'Same quality in less space. Plays in Brave and VLC. Old TVs and phones may not play it.');
+      if (kind === 'small') return got + (v === 'H.264' ? 'This is all the site has at this size, so it plays everywhere too.' : 'Same quality in less space. Plays in your browser and VLC. Old TVs and phones may not play it.');
       return got + (v && v !== 'H.264' ? 'The site has no H.264 at this size, so old devices may not play it. 1080p or lower is safer.' : 'Plays on almost everything. The file is bigger.');
     }
 
@@ -1627,7 +1643,7 @@ $Button = @'
       if (list) goToCurrent();
       if (mixReady) return clearTimeout(slow);
       try {
-        await ready(launch, () => { if (mine === visit) { busy = 'Brave may ask to open the helper. Tick "Always allow" and click Open.'; draw(); } });
+        await ready(launch, () => { if (mine === visit) { busy = 'Your browser may ask to open the helper. Tick "Always allow" and click Open.'; draw(); } });
         if (mine !== visit) return;
         poll();
         const answer = await api('/probe', { url, list: list ? 1 : 0 }, 95000);
@@ -1877,7 +1893,8 @@ $Page = @'
 <main>
   <section id="missing" hidden>
     <h1>First, get OrangeMonkey</h1>
-    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <p>The button needs a script manager, and <span class="browser">this browser</span> has none yet. This page goes on by itself when you have added it.</p>
+    <p id="other" hidden></p>
     <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
     <p>Tampermonkey works too. <button id="have">I already have one</button></p>
   </section>
@@ -1892,8 +1909,8 @@ $Page = @'
     <div class="box" id="stuck" hidden>
       Not connected yet. The usual reasons:
       <ul>
-        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
-        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code><span class="scheme">chrome</span>://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code><span class="scheme">chrome</span>://version</code>.</li>
         <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
       </ul>
       Then <button id="again">check again</button>.
@@ -1908,18 +1925,39 @@ $Page = @'
   const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
   const opened = Date.now();
 
-  function draw({ button, managers }) {
+  // Which browser this is. Empty when it cannot be known for sure: then the page never claims that something is missing.
+  function thisBrowser(browsers) {
+    const agent = navigator.userAgent;
+    const brands = ((navigator.userAgentData || {}).brands || []).map((b) => b.brand).join();
+    if (navigator.brave) return 'Brave';
+    if (/Edg\//.test(agent)) return 'Edge';
+    if (/OPR\//.test(agent)) return browsers.includes('Opera') && browsers.includes('Opera GX') ? '' : browsers.includes('Opera GX') ? 'Opera GX' : 'Opera';
+    if (/Vivaldi/.test(agent + brands)) return 'Vivaldi';
+    // Vivaldi and Arc say that they are Chrome
+    if (/Google Chrome/.test(brands)) return browsers.includes('Vivaldi') || browsers.includes('Arc') ? '' : 'Chrome';
+    return '';
+  }
+  const SCHEME = { Brave: 'brave', Edge: 'edge', Vivaldi: 'vivaldi', Opera: 'opera', 'Opera GX': 'opera' };
+
+  function draw({ button, browsers, managers }) {
     if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
-    // Only Brave's own folders are known, so in another browser nothing can be missing
-    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    const here = thisBrowser(browsers);
+    const isHere = (b) => b === here || (here === 'Brave' && b.startsWith('Brave ')); // Beta and Nightly look the same from in here
+    const mine = here ? managers.filter((m) => isHere(m.browser)) : managers;
+    const none = !!here && browsers.some(isHere) && !mine.length && !memory.get('have');
+    const list = (all) => all.map((m) => `${m.name} in ${m.browser} (${m.profile})`).join(', ');
+    for (const n of document.querySelectorAll('.browser')) n.textContent = here || 'this browser';
+    for (const n of document.querySelectorAll('.scheme')) n.textContent = SCHEME[here] || 'chrome';
+    $('other').hidden = !managers.length;
+    $('other').textContent = `You do have ${list(managers)}. You can also open this page there.`;
     $('missing').hidden = !none;
     $('add').hidden = none;
-    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    const names = [...new Set(mine.map((m) => m.name))];
     for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
-    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    const places = list(mine);
     $('found').hidden = !places;
     $('found').textContent = `Found ${places}.`;
-    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    $('where').textContent = places ? `You have ${places}.` : 'The script manager must be in the profile you are using now.';
     if (button === 'old') $('title').textContent = 'Update the button';
     const stuck = memory.get('clicked') && Date.now() - opened > 3000;
     $('stuck').hidden = !stuck;

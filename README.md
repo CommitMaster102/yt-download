@@ -11,7 +11,7 @@ A small download button for YouTube and most other video sites. It works inside 
 | Windows | Double click `dist/YT Download.cmd` |
 | Mac, Linux | `bash dist/setup.sh` |
 
-Then follow the page that opens. It checks whether Brave has OrangeMonkey, Tampermonkey or Violentmonkey, helps you get one if not, and turns green when the button works. Run the same file again to update, repair or remove.
+Then follow the page that opens. It checks whether your browser has OrangeMonkey, Tampermonkey or Violentmonkey, helps you get one if not, and turns green when the button works. It knows Brave, Chrome, Edge, Vivaldi, Opera, Opera GX, Arc (Mac) and Chromium. Run the same file again to update, repair or remove.
 
 ## How it works
 
