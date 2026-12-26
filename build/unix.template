@@ -188,6 +188,9 @@ esac
 
 # ---------- add the button ----------
 
+say 'Looking for OrangeMonkey'
+say "$("$PYTHON" "$DIR/helper.py" --managers)"
+
 "$PYTHON" -c 'import secrets; print(secrets.token_hex(16))' > "$DIR/pair.txt"
 PAGE="$URL/setup/$(cat "$DIR/pair.txt")/"
 if [ "$SYSTEM" = mac ]; then open -a 'Brave Browser' "$PAGE" 2>/dev/null || open "$PAGE"

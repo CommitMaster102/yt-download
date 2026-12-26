@@ -28,6 +28,7 @@ describe('setup', { skip: !allowed && 'it would change your installed copy' }, (
   test('installs everything', () => {
     const r = setup('\n\n');
     assert.match(r.text, /Done\. Finish in/, r.text);
+    assert.match(r.text, /Found in Brave: |not in Brave yet|could not be checked/, r.text);
     for (const f of ['key.txt', 'engine.txt', 'button.js', WINDOWS ? 'YTDownload.exe' : 'helper.py']) assert.ok(fs.existsSync(path.join(dir, f)), f);
   });
   test('the helper answers and can run yt-dlp', async () => {

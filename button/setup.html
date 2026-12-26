@@ -1,10 +1,92 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YT Download setup</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#f1f1f1;font:16px/1.5 system-ui,sans-serif}main{max-width:460px;padding:24px}h1{font-size:24px;margin:0 0 6px}p{color:#bbb;margin:8px 0}.go{display:inline-block;margin:14px 0;padding:12px 20px;border-radius:12px;background:#7c5cff;color:#fff;text-decoration:none;font-weight:600}button{all:unset;cursor:pointer;color:#6fd9cf}button:hover{text-decoration:underline}#state{margin-top:18px;padding:12px 14px;border-radius:12px;background:#222}#state.ok{background:#123b37;color:#7ff0e2}</style>
-<main><h1>One last step</h1><p>Add the button to OrangeMonkey. It replaces the old one if you have it.</p>
-<a class="go" href="YT-Download-Button.user.js">Add to OrangeMonkey</a>
-<p>If you see code instead of an install page, go back and <button id="copy">copy the script</button>. Then paste it into a new script in OrangeMonkey and save.</p>
-<div id="state">After you install it, refresh this page to test the connection.</div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>YT Download setup</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #141414; color: #f1f1f1; font: 16px/1.5 system-ui, sans-serif }
+  main { max-width: 480px; padding: 24px }
+  h1 { font-size: 24px; margin: 0 0 6px }
+  p, li { color: #bbb; margin: 8px 0 }
+  ul { padding-left: 20px }
+  code { background: #2a2a2a; padding: 1px 6px; border-radius: 6px; color: #f1f1f1; user-select: all }
+  .go { display: inline-block; margin: 14px 0; padding: 12px 20px; border-radius: 12px; background: #7c5cff; color: #fff; text-decoration: none; font-weight: 600 }
+  button { all: unset; cursor: pointer; color: #6fd9cf }
+  button:hover { text-decoration: underline }
+  a:focus-visible, button:focus-visible { outline: 2px solid #19c8b9; outline-offset: 2px }
+  .box { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #222 }
+  #done { background: #123b37; color: #7ff0e2 }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <section id="missing" hidden>
+    <h1>First, get OrangeMonkey</h1>
+    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
+    <p>Tampermonkey works too. <button id="have">I already have one</button></p>
+  </section>
+
+  <section id="add" hidden>
+    <h1 id="title">One last step</h1>
+    <p id="found" hidden></p>
+    <p>Add the button to <span class="manager">OrangeMonkey</span>. It replaces the old one if you have it.</p>
+    <a class="go" id="install" href="YT-Download-Button.user.js">Add to <span class="manager">OrangeMonkey</span></a>
+    <p>If you see code instead of an install page, come back and <button id="copy">copy the script</button>. Then paste it into a new script and save.</p>
+    <div class="box" id="wait">Come back to this page after you install it. It checks the connection by itself.</div>
+    <div class="box" id="stuck" hidden>
+      Not connected yet. The usual reasons:
+      <ul>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
+      </ul>
+      Then <button id="again">check again</button>.
+    </div>
+  </section>
+
+  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.</div>
+</main>
 <script>
-document.getElementById('copy').onclick=async e=>{await navigator.clipboard.writeText(await(await fetch('YT-Download-Button.user.js')).text());e.target.textContent='copied';};
-let n=0;(async function check(){try{if(await(await fetch('status')).text()==='true'){const s=document.getElementById('state');s.className='ok';s.textContent='Connected. Open any video and click the new icon. You can close this page.';return}}catch(e){}if(++n<300)setTimeout(check,1000)})();
-</script></html>
+  const $ = (id) => document.getElementById(id);
+  // Private windows can refuse to remember things. The page works without it.
+  const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
+  const opened = Date.now();
+
+  function draw({ button, managers }) {
+    if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
+    // Only Brave's own folders are known, so in another browser nothing can be missing
+    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    $('missing').hidden = !none;
+    $('add').hidden = none;
+    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
+    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    $('found').hidden = !places;
+    $('found').textContent = `Found ${places}.`;
+    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    if (button === 'old') $('title').textContent = 'Update the button';
+    const stuck = memory.get('clicked') && Date.now() - opened > 3000;
+    $('stuck').hidden = !stuck;
+    $('wait').hidden = !!stuck;
+    return false;
+  }
+
+  (async function check() {
+    for (;;) {
+      try { if (draw(await (await fetch('status')).json())) return; } catch { /* the helper sleeps or restarts */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  })();
+
+  $('have').onclick = () => { memory.set('have', '1'); $('missing').hidden = true; $('add').hidden = false; };
+  $('install').onclick = () => memory.set('clicked', '1');
+  $('again').onclick = () => location.reload();
+  $('copy').onclick = async (e) => {
+    memory.set('clicked', '1');
+    await navigator.clipboard.writeText(await (await fetch('YT-Download-Button.user.js')).text());
+    e.target.textContent = 'copied';
+  };
+  // A new script only runs in a page that loads after it was installed
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && memory.get('clicked') && $('done').hidden) location.reload(); });
+</script>
+</html>

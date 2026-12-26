@@ -67,7 +67,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.0.1";
+    const string Version = "3.1.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -89,7 +89,7 @@ static class App
     static DateTime lastUse = DateTime.UtcNow;
 
     static string dir, cache, token, setupPath;
-    static bool paired;
+    static string paired = "no"; // "old": a button of another version answered, "yes": this version did
 
     class Item { public string Index, Info, Formats; }
 
@@ -128,6 +128,7 @@ static class App
                 Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) + ";" +
                 Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User));
 
+        if (args.Length > 0 && args[0] == "--managers") { Console.WriteLine(ManagersText()); return 0; }
         if (args.Length > 0 && args[0] == "--update")
         {
             string problem = Update();
@@ -289,7 +290,7 @@ static class App
         switch (path)
         {
             case "/ping":
-                lock (Gate) paired = true;
+                lock (Gate) if (paired != "yes") paired = Get(f, "version") == Version ? "yes" : "old";
                 return "{\"ok\":true,\"version\":" + J(Version) + "}";
             case "/probe":
                 {
@@ -868,11 +869,65 @@ static class App
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // ---------- script managers ----------
+
+    static readonly string[][] Managers = {
+        new[] { "OrangeMonkey", "ekmeppjgajofkpiofbebgcbohbmfldaf" },
+        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo" },
+        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag" } };
+
+    // Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+    // Null when Brave was not found, because then nobody can say that something is missing.
+    static List<string[]> FindManagers()
+    {
+        List<string[]> found = null;
+        foreach (string channel in new[] { "Brave-Browser", "Brave-Browser-Beta", "Brave-Browser-Nightly" })
+        {
+            string root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "BraveSoftware", channel, "User Data");
+            if (!Directory.Exists(root)) continue;
+            if (found == null) found = new List<string[]>();
+            try
+            {
+                string[] profiles = Directory.GetDirectories(root);
+                Array.Sort(profiles, StringComparer.Ordinal);
+                foreach (string profile in profiles)
+                    foreach (string[] m in Managers)
+                    {
+                        string folder = Path.Combine(profile, "Extensions", m[1]);
+                        // An empty folder can stay behind after removing an extension
+                        if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
+                            found.Add(new[] { m[0], Path.GetFileName(profile) + channel.Substring(13).Replace("-", " ") });
+                    }
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        return found;
+    }
+
+    static string ManagersJson()
+    {
+        List<string[]> found = FindManagers();
+        if (found == null) return "null";
+        StringBuilder b = new StringBuilder("[");
+        foreach (string[] m in found) b.Append(b.Length > 1 ? "," : "").Append("{\"name\":").Append(J(m[0])).Append(",\"profile\":").Append(J(m[1])).Append('}');
+        return b.Append(']').ToString();
+    }
+
+    static string ManagersText()
+    {
+        List<string[]> found = FindManagers();
+        if (found == null) return "Brave was not found, so OrangeMonkey could not be checked.";
+        if (found.Count == 0) return "OrangeMonkey is not in Brave yet. The page that opens helps you add it.";
+        List<string> parts = new List<string>();
+        foreach (string[] m in found) parts.Add(m[0] + " (" + m[1] + ")");
+        return "Found in Brave: " + string.Join(", ", parts.ToArray());
+    }
+
     // ---------- setup page ----------
 
     static string SetupPage(string rest, ref string type, ref int code)
     {
-        if (rest == "status") { lock (Gate) return paired ? "true" : "false"; }
+        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + ",\"managers\":" + ManagersJson() + "}"; }
         if (rest == "YT-Download-Button.user.js")
         {
             type = "text/javascript; charset=utf-8";

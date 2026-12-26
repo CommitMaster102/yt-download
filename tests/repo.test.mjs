@@ -17,7 +17,7 @@ test('dist holds exactly what the sources build', () => {
   files.forEach((f, i) => assert.ok(before[i].equals(fs.readFileSync(f)), `${path.basename(f)} is old. Run: python3 build/build.py`));
 });
 test('the button and both helpers have the same version', () => {
-  const versions = [read('button', 'button.js').match(/@version\s+(\S+)/)[1], read('helper', 'helper.cs').match(/Version = "(.+?)"/)[1], read('helper', 'helper.py').match(/VERSION = '(.+?)'/)[1]];
+  const versions = [read('button', 'button.js').match(/@version\s+(\S+)/)[1], read('button', 'button.js').match(/VERSION = '(.+?)'/)[1], read('helper', 'helper.cs').match(/Version = "(.+?)"/)[1], read('helper', 'helper.py').match(/VERSION = '(.+?)'/)[1]];
   assert.equal(new Set(versions).size, 1, versions.join());
 });
 test('the button stays small and has no syntax errors', () => {

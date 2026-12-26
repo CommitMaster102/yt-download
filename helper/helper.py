@@ -28,7 +28,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.0.1'
+VERSION = '3.1.0'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -76,7 +76,7 @@ slots = converters = update_lock = None
 next_job = 1
 open_requests = 0
 last_use = time.monotonic()
-paired = False
+paired = 'no'  # 'old': a button of another version answered, 'yes': this version did
 key = ''
 
 
@@ -508,7 +508,8 @@ def about(j):
 async def handle(path, f):
     global paired
     if path == '/ping':
-        paired = True
+        if paired != 'yes':
+            paired = 'yes' if f.get('version') == VERSION else 'old'
         return {'ok': True, 'version': VERSION}
     if path == '/probe':
         p = get_probe(check_url(f.get('url', '')), f.get('list') == '1')
@@ -581,6 +582,48 @@ def show(file):
         subprocess.Popen(['xdg-open', os.path.dirname(file)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'), ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo'),
+            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag'))
+
+
+def find_managers():
+    """Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+
+    None when Brave was not found, because then nobody can say that something is missing.
+    """
+    home = os.path.expanduser('~')
+    if MAC:
+        places = [os.path.join(home, 'Library', 'Application Support')]
+    else:
+        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), os.path.join(home, '.var/app/com.brave.Browser/config'),
+                  os.path.join(home, 'snap/brave/current/.config')]
+    found = None
+    for place in places:
+        for channel in ('Brave-Browser', 'Brave-Browser-Beta', 'Brave-Browser-Nightly'):
+            root = os.path.join(place, 'BraveSoftware', channel)
+            try:
+                profiles = sorted(os.listdir(root))
+            except OSError:
+                continue
+            found = [] if found is None else found
+            for profile in profiles:
+                for name, number in MANAGERS:
+                    folder = os.path.join(root, profile, 'Extensions', number)
+                    # An empty folder can stay behind after removing an extension
+                    if os.path.isdir(folder) and any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
+                        found.append({'name': name, 'profile': profile + channel[13:].replace('-', ' ')})
+    return found
+
+
+def managers_text():
+    found = find_managers()
+    if found is None:
+        return 'Brave was not found, so OrangeMonkey could not be checked.'
+    if not found:
+        return 'OrangeMonkey is not in Brave yet. The page that opens helps you add it.'
+    return 'Found in Brave: ' + ', '.join('%s (%s)' % (m['name'], m['profile']) for m in found)
+
+
 def setup_page(path):
     """The page that installs the button. Its address is random and works for 15 minutes after setup."""
     pair = os.path.join(DIR, 'pair.txt')
@@ -595,7 +638,7 @@ def setup_page(path):
         return None
     rest = path[len(start):]
     if rest == 'status':
-        return 'application/json', 'true' if paired else 'false'
+        return 'application/json', json.dumps({'button': paired, 'managers': find_managers()})
     if rest == 'YT-Download-Button.user.js':
         with open(os.path.join(DIR, 'button.js'), encoding='utf-8') as f:
             return 'text/javascript', f.read().replace('__KEY__', key).replace('__MODE__', 'link' if '--link' in sys.argv or LINKED else 'socket')
@@ -798,6 +841,9 @@ async def main():
 
 
 if __name__ == '__main__':
+    if '--managers' in sys.argv:
+        print(managers_text())
+        sys.exit(0)
     if '--update' in sys.argv or '--deno' in sys.argv:
         trouble = update() if '--update' in sys.argv else get_deno()
         if trouble:

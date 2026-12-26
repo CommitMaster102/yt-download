@@ -243,10 +243,51 @@ test('the setup page needs its secret address', async () => {
     assert.equal((await fetch(`${BASE}/setup/`)).status, 403);
     const script = await (await fetch(`${BASE}/setup/${secret}/YT-Download-Button.user.js`)).text();
     assert.ok(script.startsWith('// ==UserScript==') && script.includes("const KEY = 'test-key'") && !/__(KEY|MODE)__/.test(script));
-    assert.match(await (await fetch(`${BASE}/setup/${secret}/`)).text(), /Add to OrangeMonkey/);
+    assert.match(await (await fetch(`${BASE}/setup/${secret}/`)).text(), /YT Download setup/);
     if (KIND === 'py') {
       fs.utimesSync(path.join(h.dir, 'pair.txt'), new Date(), new Date(Date.now() - 16 * 60000));
       assert.equal((await fetch(`${BASE}/setup/${secret}/`)).status, 403, 'the address must stop working after 15 minutes');
     }
   } finally { await h.stop(); }
+});
+
+describe('finding the script manager', () => {
+  const ORANGE = 'ekmeppjgajofkpiofbebgcbohbmfldaf'; const TAMPER = 'dhdgffkkebhmkfjojejmpbldmpobfkfo';
+  const secret = '0123456789abcdef0123456789abcdef';
+  let h; let status;
+  const ask = (args) => new Promise((done) => { let text = ''; const p = h.launch(args); p.stdout.setEncoding('utf8').on('data', (d) => { text += d; }); p.on('close', () => done(text.trim())); });
+  before(async () => {
+    h = await start({ args: KIND === 'cs' ? ['--setup', '--print'] : [] });
+    let address = secret;
+    if (KIND === 'py') fs.writeFileSync(path.join(h.dir, 'pair.txt'), secret);
+    else { await until(() => h.output.includes('/setup/'), 'the address'); [, address] = h.output.match(/\/setup\/(\w+)\//); }
+    status = async () => (await fetch(`${BASE}/setup/${address}/status`)).json();
+  });
+  after(() => h.stop());
+  const add = (profile, id, version = '1.0_0') => fs.mkdirSync(path.join(h.brave, profile, 'Extensions', id, version), { recursive: true });
+
+  test('without Brave it says that it cannot know', async () => {
+    assert.equal((await status()).managers, null);
+    assert.match(await ask(['--managers']), /could not be checked/);
+  });
+  test('Brave without one', async () => {
+    add('Default', 'aaaabbbbccccddddaaaabbbbccccdddd');
+    add('Default', ORANGE, ''); // an empty folder can stay behind after removing it
+    assert.deepEqual((await status()).managers, []);
+    assert.match(await ask(['--managers']), /not in Brave yet/);
+  });
+  test('names every profile that has one, while the page is open', async () => {
+    add('Profile 2', ORANGE);
+    add('Default', TAMPER);
+    assert.deepEqual((await status()).managers, [{ name: 'Tampermonkey', profile: 'Default' }, { name: 'OrangeMonkey', profile: 'Profile 2' }]);
+    assert.equal(await ask(['--managers']), 'Found in Brave: Tampermonkey (Default), OrangeMonkey (Profile 2)');
+  });
+  test('knows an old button from the new one', async () => {
+    const { version } = await api('/ping'); // the test itself sends no version, like an old button
+    assert.equal((await status()).button, 'old');
+    await api('/ping', { version });
+    assert.equal((await status()).button, 'yes');
+    await api('/ping', { version: '1.0.0' });
+    assert.equal((await status()).button, 'yes', 'an old tab must not undo it');
+  });
 });

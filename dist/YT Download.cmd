@@ -132,7 +132,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.0.1";
+    const string Version = "3.1.0";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -154,7 +154,7 @@ static class App
     static DateTime lastUse = DateTime.UtcNow;
 
     static string dir, cache, token, setupPath;
-    static bool paired;
+    static string paired = "no"; // "old": a button of another version answered, "yes": this version did
 
     class Item { public string Index, Info, Formats; }
 
@@ -193,6 +193,7 @@ static class App
                 Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) + ";" +
                 Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User));
 
+        if (args.Length > 0 && args[0] == "--managers") { Console.WriteLine(ManagersText()); return 0; }
         if (args.Length > 0 && args[0] == "--update")
         {
             string problem = Update();
@@ -354,7 +355,7 @@ static class App
         switch (path)
         {
             case "/ping":
-                lock (Gate) paired = true;
+                lock (Gate) if (paired != "yes") paired = Get(f, "version") == Version ? "yes" : "old";
                 return "{\"ok\":true,\"version\":" + J(Version) + "}";
             case "/probe":
                 {
@@ -933,11 +934,65 @@ static class App
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // ---------- script managers ----------
+
+    static readonly string[][] Managers = {
+        new[] { "OrangeMonkey", "ekmeppjgajofkpiofbebgcbohbmfldaf" },
+        new[] { "Tampermonkey", "dhdgffkkebhmkfjojejmpbldmpobfkfo" },
+        new[] { "Violentmonkey", "jinjaccalgkegednnccohejagnlnfdag" } };
+
+    // Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+    // Null when Brave was not found, because then nobody can say that something is missing.
+    static List<string[]> FindManagers()
+    {
+        List<string[]> found = null;
+        foreach (string channel in new[] { "Brave-Browser", "Brave-Browser-Beta", "Brave-Browser-Nightly" })
+        {
+            string root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "BraveSoftware", channel, "User Data");
+            if (!Directory.Exists(root)) continue;
+            if (found == null) found = new List<string[]>();
+            try
+            {
+                string[] profiles = Directory.GetDirectories(root);
+                Array.Sort(profiles, StringComparer.Ordinal);
+                foreach (string profile in profiles)
+                    foreach (string[] m in Managers)
+                    {
+                        string folder = Path.Combine(profile, "Extensions", m[1]);
+                        // An empty folder can stay behind after removing an extension
+                        if (Directory.Exists(folder) && Directory.GetDirectories(folder).Length > 0)
+                            found.Add(new[] { m[0], Path.GetFileName(profile) + channel.Substring(13).Replace("-", " ") });
+                    }
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        return found;
+    }
+
+    static string ManagersJson()
+    {
+        List<string[]> found = FindManagers();
+        if (found == null) return "null";
+        StringBuilder b = new StringBuilder("[");
+        foreach (string[] m in found) b.Append(b.Length > 1 ? "," : "").Append("{\"name\":").Append(J(m[0])).Append(",\"profile\":").Append(J(m[1])).Append('}');
+        return b.Append(']').ToString();
+    }
+
+    static string ManagersText()
+    {
+        List<string[]> found = FindManagers();
+        if (found == null) return "Brave was not found, so OrangeMonkey could not be checked.";
+        if (found.Count == 0) return "OrangeMonkey is not in Brave yet. The page that opens helps you add it.";
+        List<string> parts = new List<string>();
+        foreach (string[] m in found) parts.Add(m[0] + " (" + m[1] + ")");
+        return "Found in Brave: " + string.Join(", ", parts.ToArray());
+    }
+
     // ---------- setup page ----------
 
     static string SetupPage(string rest, ref string type, ref int code)
     {
-        if (rest == "status") { lock (Gate) return paired ? "true" : "false"; }
+        if (rest == "status") { lock (Gate) return "{\"button\":" + J(paired) + ",\"managers\":" + ManagersJson() + "}"; }
         if (rest == "YT-Download-Button.user.js")
         {
             type = "text/javascript; charset=utf-8";
@@ -1021,7 +1076,7 @@ $Button = @'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.0.1
+// @version      3.1.0
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E
@@ -1039,6 +1094,7 @@ $Button = @'
 
   const BASE = 'http://127.0.0.1:47813';
   const KEY = '__KEY__';
+  const VERSION = '3.1.0'; // same as above, so the setup page can tell an old button from the new one
   // On Mac and Linux the system starts the helper when we connect. On Windows a ytdl: link starts it.
   const SOCKET = '__MODE__' === 'socket';
   const HOST = location.hostname;
@@ -1078,7 +1134,7 @@ $Button = @'
   let lastSeen = 0;
   let starting = null;
 
-  const ping = (timeout) => api('/ping', null, timeout).then(() => { lastSeen = Date.now(); });
+  const ping = (timeout) => api('/ping', { version: VERSION }, timeout).then(() => { lastSeen = Date.now(); });
 
   // Every caller shares the same start, so two clicks can never open two helpers.
   function ready(launch, onWait) {
@@ -1798,16 +1854,98 @@ $Button = @'
 })();
 '@
 $Page = @'
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YT Download setup</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#f1f1f1;font:16px/1.5 system-ui,sans-serif}main{max-width:460px;padding:24px}h1{font-size:24px;margin:0 0 6px}p{color:#bbb;margin:8px 0}.go{display:inline-block;margin:14px 0;padding:12px 20px;border-radius:12px;background:#7c5cff;color:#fff;text-decoration:none;font-weight:600}button{all:unset;cursor:pointer;color:#6fd9cf}button:hover{text-decoration:underline}#state{margin-top:18px;padding:12px 14px;border-radius:12px;background:#222}#state.ok{background:#123b37;color:#7ff0e2}</style>
-<main><h1>One last step</h1><p>Add the button to OrangeMonkey. It replaces the old one if you have it.</p>
-<a class="go" href="YT-Download-Button.user.js">Add to OrangeMonkey</a>
-<p>If you see code instead of an install page, go back and <button id="copy">copy the script</button>. Then paste it into a new script in OrangeMonkey and save.</p>
-<div id="state">After you install it, refresh this page to test the connection.</div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>YT Download setup</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #141414; color: #f1f1f1; font: 16px/1.5 system-ui, sans-serif }
+  main { max-width: 480px; padding: 24px }
+  h1 { font-size: 24px; margin: 0 0 6px }
+  p, li { color: #bbb; margin: 8px 0 }
+  ul { padding-left: 20px }
+  code { background: #2a2a2a; padding: 1px 6px; border-radius: 6px; color: #f1f1f1; user-select: all }
+  .go { display: inline-block; margin: 14px 0; padding: 12px 20px; border-radius: 12px; background: #7c5cff; color: #fff; text-decoration: none; font-weight: 600 }
+  button { all: unset; cursor: pointer; color: #6fd9cf }
+  button:hover { text-decoration: underline }
+  a:focus-visible, button:focus-visible { outline: 2px solid #19c8b9; outline-offset: 2px }
+  .box { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #222 }
+  #done { background: #123b37; color: #7ff0e2 }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <section id="missing" hidden>
+    <h1>First, get OrangeMonkey</h1>
+    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
+    <p>Tampermonkey works too. <button id="have">I already have one</button></p>
+  </section>
+
+  <section id="add" hidden>
+    <h1 id="title">One last step</h1>
+    <p id="found" hidden></p>
+    <p>Add the button to <span class="manager">OrangeMonkey</span>. It replaces the old one if you have it.</p>
+    <a class="go" id="install" href="YT-Download-Button.user.js">Add to <span class="manager">OrangeMonkey</span></a>
+    <p>If you see code instead of an install page, come back and <button id="copy">copy the script</button>. Then paste it into a new script and save.</p>
+    <div class="box" id="wait">Come back to this page after you install it. It checks the connection by itself.</div>
+    <div class="box" id="stuck" hidden>
+      Not connected yet. The usual reasons:
+      <ul>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
+      </ul>
+      Then <button id="again">check again</button>.
+    </div>
+  </section>
+
+  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.</div>
+</main>
 <script>
-document.getElementById('copy').onclick=async e=>{await navigator.clipboard.writeText(await(await fetch('YT-Download-Button.user.js')).text());e.target.textContent='copied';};
-let n=0;(async function check(){try{if(await(await fetch('status')).text()==='true'){const s=document.getElementById('state');s.className='ok';s.textContent='Connected. Open any video and click the new icon. You can close this page.';return}}catch(e){}if(++n<300)setTimeout(check,1000)})();
-</script></html>
+  const $ = (id) => document.getElementById(id);
+  // Private windows can refuse to remember things. The page works without it.
+  const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
+  const opened = Date.now();
+
+  function draw({ button, managers }) {
+    if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
+    // Only Brave's own folders are known, so in another browser nothing can be missing
+    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    $('missing').hidden = !none;
+    $('add').hidden = none;
+    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
+    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    $('found').hidden = !places;
+    $('found').textContent = `Found ${places}.`;
+    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    if (button === 'old') $('title').textContent = 'Update the button';
+    const stuck = memory.get('clicked') && Date.now() - opened > 3000;
+    $('stuck').hidden = !stuck;
+    $('wait').hidden = !!stuck;
+    return false;
+  }
+
+  (async function check() {
+    for (;;) {
+      try { if (draw(await (await fetch('status')).json())) return; } catch { /* the helper sleeps or restarts */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  })();
+
+  $('have').onclick = () => { memory.set('have', '1'); $('missing').hidden = true; $('add').hidden = false; };
+  $('install').onclick = () => memory.set('clicked', '1');
+  $('again').onclick = () => location.reload();
+  $('copy').onclick = async (e) => {
+    memory.set('clicked', '1');
+    await navigator.clipboard.writeText(await (await fetch('YT-Download-Button.user.js')).text());
+    e.target.textContent = 'copied';
+  };
+  // A new script only runs in a page that loads after it was installed
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && memory.get('clicked') && $('done').hidden) location.reload(); });
+</script>
+</html>
 '@
 Save 'helper.cs' $Source
 Save 'button.js' $Button
@@ -1852,6 +1990,11 @@ Set-ItemProperty -Path $Key -Name '(default)' -Value 'URL:YT Download'
 Set-ItemProperty -Path $Key -Name 'URL Protocol' -Value ''
 Set-ItemProperty -Path "$Key\shell\open\command" -Name '(default)' -Value ('"{0}" "%1"' -f $Exe)
 Remove-Item -LiteralPath (Join-Path $Dir 'YT Download.ps1') -Force -ErrorAction SilentlyContinue
+
+Step 'Looking for OrangeMonkey'
+Start-Process -FilePath $Exe -ArgumentList '--managers' -Wait -RedirectStandardOutput $out
+Write-Host "  $((Get-Content -Raw -LiteralPath $out).Trim())"
+Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
 
 Start-Process -FilePath $Exe -ArgumentList '--setup'
 Write-Host "`n  Done. Finish in the browser page that just opened." -ForegroundColor Green

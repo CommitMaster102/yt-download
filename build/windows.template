@@ -115,6 +115,11 @@ Set-ItemProperty -Path $Key -Name 'URL Protocol' -Value ''
 Set-ItemProperty -Path "$Key\shell\open\command" -Name '(default)' -Value ('"{0}" "%1"' -f $Exe)
 Remove-Item -LiteralPath (Join-Path $Dir 'YT Download.ps1') -Force -ErrorAction SilentlyContinue
 
+Step 'Looking for OrangeMonkey'
+Start-Process -FilePath $Exe -ArgumentList '--managers' -Wait -RedirectStandardOutput $out
+Write-Host "  $((Get-Content -Raw -LiteralPath $out).Trim())"
+Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+
 Start-Process -FilePath $Exe -ArgumentList '--setup'
 Write-Host "`n  Done. Finish in the browser page that just opened." -ForegroundColor Green
 Read-Host '  Press Enter to close'

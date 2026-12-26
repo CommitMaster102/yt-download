@@ -132,7 +132,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.0.1'
+VERSION = '3.1.0'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -180,7 +180,7 @@ slots = converters = update_lock = None
 next_job = 1
 open_requests = 0
 last_use = time.monotonic()
-paired = False
+paired = 'no'  # 'old': a button of another version answered, 'yes': this version did
 key = ''
 
 
@@ -612,7 +612,8 @@ def about(j):
 async def handle(path, f):
     global paired
     if path == '/ping':
-        paired = True
+        if paired != 'yes':
+            paired = 'yes' if f.get('version') == VERSION else 'old'
         return {'ok': True, 'version': VERSION}
     if path == '/probe':
         p = get_probe(check_url(f.get('url', '')), f.get('list') == '1')
@@ -685,6 +686,48 @@ def show(file):
         subprocess.Popen(['xdg-open', os.path.dirname(file)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+MANAGERS = (('OrangeMonkey', 'ekmeppjgajofkpiofbebgcbohbmfldaf'), ('Tampermonkey', 'dhdgffkkebhmkfjojejmpbldmpobfkfo'),
+            ('Violentmonkey', 'jinjaccalgkegednnccohejagnlnfdag'))
+
+
+def find_managers():
+    """Which script managers Brave has, and in which profiles. Only looks whether their folders exist, and reads nothing in them.
+
+    None when Brave was not found, because then nobody can say that something is missing.
+    """
+    home = os.path.expanduser('~')
+    if MAC:
+        places = [os.path.join(home, 'Library', 'Application Support')]
+    else:
+        places = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), os.path.join(home, '.var/app/com.brave.Browser/config'),
+                  os.path.join(home, 'snap/brave/current/.config')]
+    found = None
+    for place in places:
+        for channel in ('Brave-Browser', 'Brave-Browser-Beta', 'Brave-Browser-Nightly'):
+            root = os.path.join(place, 'BraveSoftware', channel)
+            try:
+                profiles = sorted(os.listdir(root))
+            except OSError:
+                continue
+            found = [] if found is None else found
+            for profile in profiles:
+                for name, number in MANAGERS:
+                    folder = os.path.join(root, profile, 'Extensions', number)
+                    # An empty folder can stay behind after removing an extension
+                    if os.path.isdir(folder) and any(os.path.isdir(os.path.join(folder, v)) for v in os.listdir(folder)):
+                        found.append({'name': name, 'profile': profile + channel[13:].replace('-', ' ')})
+    return found
+
+
+def managers_text():
+    found = find_managers()
+    if found is None:
+        return 'Brave was not found, so OrangeMonkey could not be checked.'
+    if not found:
+        return 'OrangeMonkey is not in Brave yet. The page that opens helps you add it.'
+    return 'Found in Brave: ' + ', '.join('%s (%s)' % (m['name'], m['profile']) for m in found)
+
+
 def setup_page(path):
     """The page that installs the button. Its address is random and works for 15 minutes after setup."""
     pair = os.path.join(DIR, 'pair.txt')
@@ -699,7 +742,7 @@ def setup_page(path):
         return None
     rest = path[len(start):]
     if rest == 'status':
-        return 'application/json', 'true' if paired else 'false'
+        return 'application/json', json.dumps({'button': paired, 'managers': find_managers()})
     if rest == 'YT-Download-Button.user.js':
         with open(os.path.join(DIR, 'button.js'), encoding='utf-8') as f:
             return 'text/javascript', f.read().replace('__KEY__', key).replace('__MODE__', 'link' if '--link' in sys.argv or LINKED else 'socket')
@@ -902,6 +945,9 @@ async def main():
 
 
 if __name__ == '__main__':
+    if '--managers' in sys.argv:
+        print(managers_text())
+        sys.exit(0)
     if '--update' in sys.argv or '--deno' in sys.argv:
         trouble = update() if '--update' in sys.argv else get_deno()
         if trouble:
@@ -913,7 +959,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 // ==UserScript==
 // @name         YT Download Button
 // @namespace    CommitMaster102
-// @version      3.0.1
+// @version      3.1.0
 // @description  Download videos and music from YouTube and most other sites, inside the page. Uses yt-dlp on your own PC.
 // @match        *://*/*
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c5cff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2319c8b9%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2244%22%20height%3D%2244%22%20rx%3D%2213%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M24%2011v17M16.5%2021.5%2024%2029l7.5-7.5M13%2031v3.5a2.5%202.5%200%200%200%202.5%202.5h17a2.5%202.5%200%200%200%202.5-2.5V31%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E
@@ -931,6 +977,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 
   const BASE = 'http://127.0.0.1:47813';
   const KEY = '__KEY__';
+  const VERSION = '3.1.0'; // same as above, so the setup page can tell an old button from the new one
   // On Mac and Linux the system starts the helper when we connect. On Windows a ytdl: link starts it.
   const SOCKET = '__MODE__' === 'socket';
   const HOST = location.hostname;
@@ -970,7 +1017,7 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
   let lastSeen = 0;
   let starting = null;
 
-  const ping = (timeout) => api('/ping', null, timeout).then(() => { lastSeen = Date.now(); });
+  const ping = (timeout) => api('/ping', { version: VERSION }, timeout).then(() => { lastSeen = Date.now(); });
 
   // Every caller shares the same start, so two clicks can never open two helpers.
   function ready(launch, onWait) {
@@ -1690,16 +1737,98 @@ cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
 })();
 YTDL_BUTTON_END
 cat > "$DIR/setup.html" <<'YTDL_PAGE_END'
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YT Download setup</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#f1f1f1;font:16px/1.5 system-ui,sans-serif}main{max-width:460px;padding:24px}h1{font-size:24px;margin:0 0 6px}p{color:#bbb;margin:8px 0}.go{display:inline-block;margin:14px 0;padding:12px 20px;border-radius:12px;background:#7c5cff;color:#fff;text-decoration:none;font-weight:600}button{all:unset;cursor:pointer;color:#6fd9cf}button:hover{text-decoration:underline}#state{margin-top:18px;padding:12px 14px;border-radius:12px;background:#222}#state.ok{background:#123b37;color:#7ff0e2}</style>
-<main><h1>One last step</h1><p>Add the button to OrangeMonkey. It replaces the old one if you have it.</p>
-<a class="go" href="YT-Download-Button.user.js">Add to OrangeMonkey</a>
-<p>If you see code instead of an install page, go back and <button id="copy">copy the script</button>. Then paste it into a new script in OrangeMonkey and save.</p>
-<div id="state">After you install it, refresh this page to test the connection.</div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>YT Download setup</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #141414; color: #f1f1f1; font: 16px/1.5 system-ui, sans-serif }
+  main { max-width: 480px; padding: 24px }
+  h1 { font-size: 24px; margin: 0 0 6px }
+  p, li { color: #bbb; margin: 8px 0 }
+  ul { padding-left: 20px }
+  code { background: #2a2a2a; padding: 1px 6px; border-radius: 6px; color: #f1f1f1; user-select: all }
+  .go { display: inline-block; margin: 14px 0; padding: 12px 20px; border-radius: 12px; background: #7c5cff; color: #fff; text-decoration: none; font-weight: 600 }
+  button { all: unset; cursor: pointer; color: #6fd9cf }
+  button:hover { text-decoration: underline }
+  a:focus-visible, button:focus-visible { outline: 2px solid #19c8b9; outline-offset: 2px }
+  .box { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #222 }
+  #done { background: #123b37; color: #7ff0e2 }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <section id="missing" hidden>
+    <h1>First, get OrangeMonkey</h1>
+    <p>The button needs a script manager, and Brave has none yet. This page goes on by itself when you have added it.</p>
+    <a class="go" id="get" target="_blank" rel="noreferrer" href="https://chromewebstore.google.com/detail/orangemonkey/ekmeppjgajofkpiofbebgcbohbmfldaf">Get OrangeMonkey</a>
+    <p>Tampermonkey works too. <button id="have">I already have one</button></p>
+  </section>
+
+  <section id="add" hidden>
+    <h1 id="title">One last step</h1>
+    <p id="found" hidden></p>
+    <p>Add the button to <span class="manager">OrangeMonkey</span>. It replaces the old one if you have it.</p>
+    <a class="go" id="install" href="YT-Download-Button.user.js">Add to <span class="manager">OrangeMonkey</span></a>
+    <p>If you see code instead of an install page, come back and <button id="copy">copy the script</button>. Then paste it into a new script and save.</p>
+    <div class="box" id="wait">Come back to this page after you install it. It checks the connection by itself.</div>
+    <div class="box" id="stuck" hidden>
+      Not connected yet. The usual reasons:
+      <ul>
+        <li><b>Allow User Scripts is off.</b> It starts off in a new script manager. Open <code>brave://extensions</code>, click Details on <span class="manager">OrangeMonkey</span> and turn it on.</li>
+        <li><b>Another profile.</b> <span id="where"></span> The profile of this window is under Profile Path in <code>brave://version</code>.</li>
+        <li><b>The script is off or was not saved.</b> Open <span class="manager">OrangeMonkey</span> and look for YT Download Button.</li>
+      </ul>
+      Then <button id="again">check again</button>.
+    </div>
+  </section>
+
+  <div class="box" id="done" hidden>Connected. Open any video and click the new icon. You can close this page.</div>
+</main>
 <script>
-document.getElementById('copy').onclick=async e=>{await navigator.clipboard.writeText(await(await fetch('YT-Download-Button.user.js')).text());e.target.textContent='copied';};
-let n=0;(async function check(){try{if(await(await fetch('status')).text()==='true'){const s=document.getElementById('state');s.className='ok';s.textContent='Connected. Open any video and click the new icon. You can close this page.';return}}catch(e){}if(++n<300)setTimeout(check,1000)})();
-</script></html>
+  const $ = (id) => document.getElementById(id);
+  // Private windows can refuse to remember things. The page works without it.
+  const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
+  const opened = Date.now();
+
+  function draw({ button, managers }) {
+    if (button === 'yes') { for (const id of ['missing', 'add']) $(id).hidden = true; $('done').hidden = false; return true; }
+    // Only Brave's own folders are known, so in another browser nothing can be missing
+    const none = navigator.brave && managers && !managers.length && !memory.get('have');
+    $('missing').hidden = !none;
+    $('add').hidden = none;
+    const names = managers ? [...new Set(managers.map((m) => m.name))] : [];
+    for (const n of document.querySelectorAll('.manager')) n.textContent = names.length === 1 ? names[0] : names.length ? 'your script manager' : 'OrangeMonkey';
+    const places = (managers || []).map((m) => `${m.name} in ${m.profile}`).join(', ');
+    $('found').hidden = !places;
+    $('found').textContent = `Found ${places}.`;
+    $('where').textContent = places ? `Brave has ${places}.` : 'The script manager must be in the profile you are using now.';
+    if (button === 'old') $('title').textContent = 'Update the button';
+    const stuck = memory.get('clicked') && Date.now() - opened > 3000;
+    $('stuck').hidden = !stuck;
+    $('wait').hidden = !!stuck;
+    return false;
+  }
+
+  (async function check() {
+    for (;;) {
+      try { if (draw(await (await fetch('status')).json())) return; } catch { /* the helper sleeps or restarts */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  })();
+
+  $('have').onclick = () => { memory.set('have', '1'); $('missing').hidden = true; $('add').hidden = false; };
+  $('install').onclick = () => memory.set('clicked', '1');
+  $('again').onclick = () => location.reload();
+  $('copy').onclick = async (e) => {
+    memory.set('clicked', '1');
+    await navigator.clipboard.writeText(await (await fetch('YT-Download-Button.user.js')).text());
+    e.target.textContent = 'copied';
+  };
+  // A new script only runs in a page that loads after it was installed
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && memory.get('clicked') && $('done').hidden) location.reload(); });
+</script>
+</html>
 YTDL_PAGE_END
 
 # The secret key stops websites from talking to the helper. It stays the same when you update.
@@ -1778,6 +1907,9 @@ esac
 [ -z "${bad// /}" ] || fail 'Fix the lines marked PROBLEM and run this again.'
 
 # ---------- add the button ----------
+
+say 'Looking for OrangeMonkey'
+say "$("$PYTHON" "$DIR/helper.py" --managers)"
 
 "$PYTHON" -c 'import secrets; print(secrets.token_hex(16))' > "$DIR/pair.txt"
 PAGE="$URL/setup/$(cat "$DIR/pair.txt")/"

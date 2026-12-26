@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: npm ci --ignore-scripts --no-audit --no-fund   # one small package, faster than restoring a cache
-      - run: node --test tests/panel.test.mjs
+      - run: node --test tests/panel.test.mjs tests/page.test.mjs
 
   # Both helpers on their own systems. yt-dlp and FFmpeg are stand ins, so nothing is downloaded.
   # The Mac has its own job below.

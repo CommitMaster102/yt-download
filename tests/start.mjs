@@ -69,7 +69,7 @@ export async function start(options = {}) {
     if (o.local) source = swap(source, '\nALLOW_LOCAL = False\n', '\nALLOW_LOCAL = True\n');
     if (o.idle) source = swap(swap(source, 'IDLE_LIMIT = 300', `IDLE_LIMIT = ${o.idle}`), 'await asyncio.sleep(15)', 'await asyncio.sleep(0.2)');
     fs.writeFileSync(path.join(dir, 'helper.py'), source);
-    command = [PYTHON, path.join(dir, 'helper.py'), ...o.args];
+    command = [PYTHON, path.join(dir, 'helper.py')];
   } else {
     source = swap(source, 'const int Port = 47813;', `const int Port = ${PORT};`);
     if (!o.local) source = source.replace('#if !TEST', '#if TEST');
@@ -81,18 +81,21 @@ export async function start(options = {}) {
       compile(path.join(shared, id + '.cs'), built, 'TEST');
     }
     fs.copyFileSync(built, path.join(dir, 'helper.exe'));
-    command = [...(WINDOWS ? [] : ['mono']), path.join(dir, 'helper.exe'), ...o.args];
+    command = [...(WINDOWS ? [] : ['mono']), path.join(dir, 'helper.exe')];
   }
 
   const log = path.join(dir, 'log');
   fs.mkdirSync(log);
-  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config') };
+  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: path.join(home, 'Local') };
   if (!o.engine) {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
     env[key] = programs() + path.delimiter + env[key];
   }
-  const launch = (extra = []) => spawn(command[0], [...command.slice(1), ...extra], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const h = { dir, home, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
+  const launch = (args = o.args) => spawn(command[0], [...command.slice(1), ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Where Brave keeps its profiles on this system
+  const brave = KIND === 'cs' ? path.join(home, 'Local', 'BraveSoftware', 'Brave-Browser', 'User Data')
+    : path.join(home, ...(process.platform === 'darwin' ? ['Library', 'Application Support'] : ['.config']), 'BraveSoftware', 'Brave-Browser');
+  const h = { dir, home, brave, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
   h.process = launch();
   h.exited = new Promise((r) => h.process.on('exit', r));
   for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });
