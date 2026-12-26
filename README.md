@@ -42,7 +42,7 @@ It writes the two setup files in `dist`.
 | `npm run test:real` | The same helper with the real yt-dlp and FFmpeg. Run the setup first. |
 | `npm run bench` | Speed and memory on your computer, compared with your last `npm run bench -- --save`. |
 
-The tests use their own port, key and folders, so your installed copy is not touched. On GitHub they also install, update and remove the tool on Windows, Mac and Linux. The Mac runs after a merge and once a week, because GitHub has few of them. Add the label `mac` to a pull request to run it there too. Benchmarks do not run there, because those machines change speed from run to run.
+The tests use their own port, key and folders, so your installed copy is not touched. On GitHub they also install, update and remove the tool on Windows, Mac and Linux. The Mac runs after a merge and once a week, because GitHub has few of them. To run it for a branch, open Actions, CI, Run workflow. Benchmarks do not run there, because those machines change speed from run to run.
 
 ## Mac permissions
 

@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled]   # labeled: the label `mac` adds the Mac tests
   workflow_dispatch:       # a full run on demand, which never skips anything
   schedule:
     - cron: "17 9 * * 1"   # weekly, because yt-dlp, FFmpeg and the systems change even when this repo does not
@@ -113,11 +112,11 @@ jobs:
       - run: node --test tests/remove.test.mjs
 
   # Everything for the Mac in one job. GitHub has few Macs, so it can wait for many minutes before it starts.
-  # So it runs after a merge, weekly, by hand, or in a pull request with the label `mac`, and only when something
-  # for the Mac changed. `result` does not wait for it.
+  # So it runs after a merge when something for the Mac changed, weekly, and with "Run workflow" for any branch.
+  # `result` does not wait for it.
   mac:
     needs: files
-    if: needs.files.outputs.mac != 'false' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac'))
+    if: needs.files.outputs.mac != 'false' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 15
     env:
