@@ -91,7 +91,11 @@ export async function start(options = {}) {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
     env[key] = programs() + path.delimiter + env[key];
   }
-  const launch = (args = o.args) => spawn(command[0], [...command.slice(1), ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const from = path.join(home, 'from'); // the setup starts it from the unpacked zip, not from its own folder
+  const launch = (args = o.args) => {
+    fs.mkdirSync(from, { recursive: true });
+    return spawn(command[0], [...command.slice(1), ...args], { cwd: from, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  };
   // Where browsers keep their profiles on this system
   const at = KIND === 'cs' ? 0 : process.platform === 'darwin' ? 1 : 2;
   const place = [home, path.join(home, 'Library', 'Application Support'), path.join(home, '.config')][at];
@@ -104,7 +108,7 @@ export async function start(options = {}) {
     'Opera GX': ['Roaming/Opera Software/Opera GX Stable', 'com.operasoftware.OperaGX', 'opera-gx'],
     Chromium: ['Local/Chromium/User Data', 'Chromium', 'chromium'],
   }).map(([name, where]) => [name, path.join(place, where[at])]));
-  const h = { dir, home, browsers, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
+  const h = { dir, home, from, browsers, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
   h.process = launch();
   h.exited = new Promise((r) => h.process.on('exit', r));
   for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });

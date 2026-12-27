@@ -11,6 +11,7 @@ permissions:
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
+    environment: release   # waits for the reviewer in Settings > Environments
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

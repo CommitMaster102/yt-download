@@ -29,7 +29,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.3.0'
+VERSION = '3.3.1'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -862,6 +862,7 @@ async def main():
 
 
 if __name__ == '__main__':
+    os.chdir(DIR)  # so it does not hold on to the folder it was started from
     if '--managers' in sys.argv:
         print(managers_text())
         sys.exit(0)

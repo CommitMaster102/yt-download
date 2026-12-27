@@ -67,7 +67,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.3.0";
+    const string Version = "3.3.1";
     const string Release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     static readonly TimeSpan ProbeLife = TimeSpan.FromMinutes(60);
@@ -120,6 +120,7 @@ static class App
     static int Main(string[] args)
     {
         dir = AppDomain.CurrentDomain.BaseDirectory;
+        Environment.CurrentDirectory = dir; // Windows locks the folder a program was started from, and that can be the unpacked zip
         cache = Path.Combine(dir, "cache");
         ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
         // The browser may have started before ffmpeg was installed, so read PATH again.

@@ -22,6 +22,11 @@ describe(`helper (${KIND})`, () => {
   after(() => h.stop());
   afterEach(async () => { await until(async () => (await api('/jobs')).jobs.every(ended), 'all downloads to end'); });
 
+  test('the folder it was started from can be deleted while it runs', () => {
+    fs.rmdirSync(h.from); // Windows refuses this when a program still works in there
+    if (process.platform === 'linux') assert.equal(fs.readlinkSync(`/proc/${h.process.pid}/cwd`), fs.realpathSync(h.dir));
+  });
+
   describe('who may talk to it', () => {
     test('refuses a missing or wrong key, and GET', async () => {
       assert.equal((await fetch(BASE + '/ping', { method: 'POST' })).status, 403);
