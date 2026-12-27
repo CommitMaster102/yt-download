@@ -6,12 +6,10 @@ A small download button for YouTube and most other video sites. It works inside 
 
 ## Install
 
-| System | Run |
-|---|---|
-| Windows | Double click `dist/YT Download.cmd` |
-| Mac, Linux | `bash dist/setup.sh` |
+1. Download [yt-download.zip](https://github.com/CommitMaster102/yt-download/releases/latest/download/yt-download.zip) and unpack all of it.
+2. On Windows, double click `setup.cmd`. On Mac or Linux, run `bash setup.sh`.
 
-Then follow the page that opens. It checks whether your browser has OrangeMonkey, Tampermonkey or Violentmonkey, helps you get one if not, and turns green when the button works. It knows Brave, Chrome, Edge, Vivaldi, Opera, Opera GX, Arc (Mac) and Chromium. Run the same file again to update, repair or remove.
+Then follow the page that opens. It checks whether your browser has OrangeMonkey, Tampermonkey or Violentmonkey, helps you get one if not, and turns green when the button works. It knows Brave, Chrome, Edge, Vivaldi, Opera, Opera GX, Arc (Mac) and Chromium. To update, do the same with the newest zip. To repair or remove, run the setup again.
 
 ## How it works
 
@@ -25,13 +23,9 @@ Both helpers answer the same requests, so a change in one belongs in the other t
 
 ## Change something
 
-Edit the files in `button`, `helper` or `build`, then run:
+Edit the files and run `setup.cmd` or `setup.sh` right here. They install the files next to them, so nothing has to be built first.
 
-```
-python3 build/build.py
-```
-
-It writes the two setup files in `dist`.
+`build.sh` (or `build.cmd`) packs the same files into `dist/yt-download.zip`. To publish a version, raise the number in `button.js` (twice), `helper.cs` and `helper.py`, then push a tag such as `v3.3.0`. GitHub makes the zip and the release.
 
 ## Tests
 
@@ -56,3 +50,7 @@ The setup tests both and opens the right settings page if one is blocked.
 ## Memory
 
 The helper remembers the last 20 videos for up to an hour, so opening one again is instant. The format list on YouTube needs no cache at all.
+
+## License
+
+[MIT](LICENSE)

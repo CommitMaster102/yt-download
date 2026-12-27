@@ -15,8 +15,7 @@ case "$(uname -s)" in
   Darwin) SYSTEM=mac; DIR="$HOME/Library/Application Support/YT Download" ;;
   Linux)  SYSTEM=linux; DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-download" ;;
   MINGW*|MSYS*|CYGWIN*)
-    [ -f "$HERE/YT Download.cmd" ] || fail 'Put "YT Download.cmd" next to this file and run it again.'
-    exec cmd.exe //c "$(cygpath -w "$HERE/YT Download.cmd")" ;;
+    exec cmd.exe //c "$(cygpath -w "$HERE/setup.cmd")" ;;
   *) fail 'This works on Mac, Linux and Windows.' ;;
 esac
 [ "$(id -u)" != 0 ] || fail 'Run this as your normal user, not with sudo.'
@@ -53,6 +52,10 @@ if [ -f "$DIR/helper.py" ]; then
     *) exit 0 ;;
   esac
 fi
+
+for file in helper/helper.py button/button.js button/setup.html; do
+  [ -f "$HERE/$file" ] || fail "$file is missing. Unpack the whole zip and run setup.sh again."
+done
 
 # ---------- what it needs ----------
 
@@ -101,15 +104,7 @@ say 'Copying the helper'
 stop_helper
 mkdir -p "$DIR"
 chmod 700 "$DIR"
-cat > "$DIR/helper.py" <<'YTDL_HELPER_END'
-__HELPER__
-YTDL_HELPER_END
-cat > "$DIR/button.js" <<'YTDL_BUTTON_END'
-__BUTTON__
-YTDL_BUTTON_END
-cat > "$DIR/setup.html" <<'YTDL_PAGE_END'
-__PAGE__
-YTDL_PAGE_END
+cp "$HERE/helper/helper.py" "$HERE/button/button.js" "$HERE/button/setup.html" "$DIR/"
 
 # The secret key stops websites from talking to the helper. It stays the same when you update.
 umask 077

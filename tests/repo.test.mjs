@@ -5,16 +5,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { unpack } from './package.mjs';
 import { ROOT, WINDOWS } from './start.mjs';
 
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const PYTHON = process.env.PYTHON || (WINDOWS ? 'python' : 'python3');
 
-test('dist holds exactly what the sources build', () => {
-  const files = ['YT Download.cmd', 'setup.sh'].map((f) => path.join(ROOT, 'dist', f));
-  const before = files.map((f) => fs.readFileSync(f));
-  execFileSync(PYTHON, [path.join(ROOT, 'build', 'build.py')]);
-  files.forEach((f, i) => assert.ok(before[i].equals(fs.readFileSync(f)), `${path.basename(f)} is old. Run: python3 build/build.py`));
+test('the zip holds the tool, unchanged, and nothing else', () => {
+  const dir = unpack();
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => f.replaceAll(path.sep, '/')).sort();
+  assert.deepEqual(files, ['LICENSE', 'button/button.js', 'button/setup.html', 'helper/helper.cs', 'helper/helper.py', 'setup.cmd', 'setup.sh', 'setup/windows.ps1']);
+  for (const f of files) {
+    const text = fs.readFileSync(path.join(dir, f), 'latin1');
+    assert.equal(text, fs.readFileSync(path.join(ROOT, f), 'latin1'), `${f} is not the one in this folder`);
+    assert.ok(!/[^\x00-\x7f]/.test(text), `${f}: old Windows tools break on anything but plain letters`);
+    assert.equal(/\r\n/.test(text), f.endsWith('.cmd'), `${f} has the wrong line ends`);
+  }
+});
+test('build.cmd packs the same files as build.sh', () => {
+  const [sh, cmd] = ['build.sh', 'build.cmd'].map((f) => read(f).match(/yt-download\.zip \S+ (LICENSE[\w. ]+?)\s*(\n|\|\|)/)[1]);
+  assert.equal(cmd, sh);
 });
 test('the script header names the GitHub account', () => {
   // Script managers show this name, and a changed one installs a second button instead of an update
@@ -44,10 +54,10 @@ test('no keys or personal folders are in the repo', () => {
     assert.doesNotMatch(read(f), /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])|C:\\Users\\\w|\/Users\/\w|\/home\/(?!linuxbrew)\w/, f);
   }
 });
-test('setup.sh has no syntax errors', { skip: WINDOWS }, () => {
-  execFileSync('bash', ['-n', path.join(ROOT, 'dist', 'setup.sh')]);
+test('the shell scripts have no syntax errors', { skip: WINDOWS }, () => {
+  for (const f of ['setup.sh', 'build.sh']) execFileSync('bash', ['-n', path.join(ROOT, f)]);
 });
-test('setup.sh passes shellcheck', { skip: spawnSync('shellcheck', ['--version']).error && 'shellcheck is not installed' }, () => {
-  const r = spawnSync('shellcheck', ['-S', 'warning', path.join(ROOT, 'dist', 'setup.sh')], { encoding: 'utf8' });
+test('they pass shellcheck', { skip: spawnSync('shellcheck', ['--version']).error && 'shellcheck is not installed' }, () => {
+  const r = spawnSync('shellcheck', ['-S', 'warning', path.join(ROOT, 'setup.sh'), path.join(ROOT, 'build.sh')], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout);
 });

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { installedFolder } from './engine.mjs';
-import { ROOT, until, WINDOWS } from './start.mjs';
+import { unpack } from './package.mjs';
+import { until, WINDOWS } from './start.mjs';
 
 const allowed = process.env.GITHUB_ACTIONS || process.env.ALLOW_SETUP_TEST;
 const dir = installedFolder();
@@ -14,10 +15,12 @@ const BASE = 'http://127.0.0.1:47813';
 const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8').trim();
 const ask = async (where, body = '') => (await fetch(BASE + where, { method: 'POST', headers: { 'X-Key': read('key.txt') }, body, signal: AbortSignal.timeout(120000) })).json();
 
+let unpacked;
 function setup(answers, ...args) {
+  unpacked ||= unpack();
   const r = WINDOWS
-    ? spawnSync('cmd', ['/d', '/s', '/c', `""${path.join(ROOT, 'dist', 'YT Download.cmd')}""`], { input: answers, encoding: 'utf8', windowsVerbatimArguments: true, timeout: 400000 })
-    : spawnSync('bash', [path.join(ROOT, 'dist', 'setup.sh'), ...args], { encoding: 'utf8', timeout: 400000 });
+    ? spawnSync('cmd', ['/d', '/s', '/c', `""${path.join(unpacked, 'setup.cmd')}""`], { input: answers, encoding: 'utf8', windowsVerbatimArguments: true, timeout: 400000 })
+    : spawnSync('bash', [path.join(unpacked, 'setup.sh'), ...args], { encoding: 'utf8', timeout: 400000 });
   return { ...r, text: `${r.stdout}\n${r.stderr}` };
 }
 // The setup starts the helper and ends at once, so the helper may need a moment

@@ -1,20 +1,15 @@
-<# :
-@echo off
-title YT Download setup
-set "SELF=%~f0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression (Get-Content -Raw -LiteralPath $env:SELF)"
-exit /b
-#>
-# Run this once. It builds the small helper on this PC from the source below, then opens the page that adds the button.
+# setup.cmd starts this. It copies the files next to it, builds the small helper on this PC, then opens the page that adds the button.
 # Run it again to update, repair or remove everything.
 
 if (-not $env:LOCALAPPDATA) { Read-Host 'Windows did not say where your app folder is. Press Enter to close'; exit }
 $Dir = Join-Path $env:LOCALAPPDATA 'YT Download'
 $Exe = Join-Path $Dir 'YTDownload.exe'
 $Key = 'HKCU:\Software\Classes\ytdl'
+$Root = Split-Path -Parent $PSScriptRoot
+$Files = 'helper\helper.cs', 'button\button.js', 'button\setup.html'
 
 function Step($text) { Write-Host "  $text" -ForegroundColor Cyan }
-function Fail($text) { Write-Host "`n  $text" -ForegroundColor Red; Read-Host '  Press Enter to close'; exit }
+function Fail($text) { Write-Host "`n  $text" -ForegroundColor Red; Read-Host '  Press Enter to close'; exit 1 }
 function Update-Path {
     $env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
@@ -58,22 +53,12 @@ if (Test-Path -LiteralPath $Exe) {
     if ($pick -ne '1') { exit }
 }
 
+foreach ($file in $Files) { if (-not (Test-Path -LiteralPath (Join-Path $Root $file))) { Fail "$file is missing. Unpack the whole zip and run setup.cmd again." } }
 Step 'Building the helper'
 Stop-Helper
 New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 
-$Source = @'
-__HELPER__
-'@
-$Button = @'
-__BUTTON__
-'@
-$Page = @'
-__PAGE__
-'@
-Save 'helper.cs' $Source
-Save 'button.js' $Button
-Save 'setup.html' $Page
+foreach ($file in $Files) { Copy-Item -LiteralPath (Join-Path $Root $file) -Destination $Dir -Force }
 
 # The secret key stops websites from talking to the helper. It stays the same when you update.
 if (-not (Test-Path -LiteralPath (Join-Path $Dir 'key.txt'))) {

@@ -9,7 +9,7 @@ needs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(needs)
 
 TREE = '\n'.join('100644 blob %040d\t%s' % (i, p) for i, p in enumerate(
-    ['README.md', 'button/button.js', 'helper/helper.py', 'helper/helper.cs', 'dist/setup.sh', 'dist/YT Download.cmd', 'tests/start.mjs', '.github/workflows/ci.yml', 'tests/panel.test.mjs']))
+    ['README.md', 'button/button.js', 'helper/helper.py', 'helper/helper.cs', 'setup.sh', 'setup/windows.ps1', 'tests/start.mjs', '.github/workflows/ci.yml', 'tests/panel.test.mjs']))
 PUSH = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_RUN_ATTEMPT': '1'}
 
 
@@ -34,11 +34,11 @@ class NeedsTests(unittest.TestCase):
     def test_only_what_changed_runs(self):
         self.assertEqual(rerun('tests/panel.test.mjs'), ['panel'])
         self.assertEqual(rerun('helper/helper.py'), ['helper', 'setup', 'mac'])
-        self.assertEqual(rerun('dist/setup.sh'), ['setup', 'mac'])
+        self.assertEqual(rerun('setup.sh'), ['setup', 'mac'])
 
     def test_windows_changes_do_not_wait_for_a_mac(self):
         self.assertEqual(rerun('helper/helper.cs'), ['helper', 'setup'])
-        self.assertEqual(rerun('dist/YT Download.cmd'), ['setup'])
+        self.assertEqual(rerun('setup/windows.ps1'), ['setup'])
 
     def test_button_and_shared_files_run_everything(self):
         for file in ('button/button.js', 'tests/start.mjs', '.github/workflows/ci.yml'):

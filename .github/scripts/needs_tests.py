@@ -16,8 +16,8 @@ ALWAYS = ['.github/workflows/ci.yml', '.github/scripts', 'tests/start.mjs']
 GROUPS = {
     'panel': ['button', 'tests/browser.mjs', 'tests/panel.test.mjs', 'tests/page.test.mjs', 'package.json', 'package-lock.json'],
     'helper': ['helper', 'button', 'tests/helper.test.mjs', 'tests/fake'],
-    'setup': ['helper', 'button', 'build', 'dist', 'tests/engine.mjs', 'tests/real.test.mjs', 'tests/setup.test.mjs', 'tests/remove.test.mjs'],
-    'mac': ['helper/helper.py', 'button', 'build/unix.template', 'dist/setup.sh', 'tests/engine.mjs', 'tests/helper.test.mjs', 'tests/fake', 'tests/real.test.mjs', 'tests/setup.test.mjs',
+    'setup': ['helper', 'button', 'setup', 'setup.cmd', 'setup.sh', 'build.cmd', 'build.sh', '.gitattributes', 'tests/package.mjs', 'tests/engine.mjs', 'tests/real.test.mjs', 'tests/setup.test.mjs', 'tests/remove.test.mjs'],
+    'mac': ['helper/helper.py', 'button', 'setup.sh', 'build.sh', 'tests/package.mjs', 'tests/engine.mjs', 'tests/helper.test.mjs', 'tests/fake', 'tests/real.test.mjs', 'tests/setup.test.mjs',
             'tests/remove.test.mjs'],
 }
 
