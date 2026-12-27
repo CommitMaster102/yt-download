@@ -25,7 +25,7 @@ Both helpers answer the same requests, so a change in one belongs in the other t
 
 Edit the files and run `setup.cmd` or `setup.sh` right here. They install the files next to them, so nothing has to be built first.
 
-`build.sh` (or `build.cmd`) packs the same files into `dist/yt-download.zip`. To publish a version, raise the number in `button.js` (twice), `helper.cs` and `helper.py`, then push a tag such as `v3.3.0`. GitHub makes the zip and the release.
+`build.sh` (or `build.cmd`) packs the same files into `dist/yt-download.zip`. To publish a version, raise the number in `button.js` (twice), `helper.cs` and `helper.py`, then open Actions, Release, Run workflow. GitHub makes the zip and the release.
 
 ## Tests
 

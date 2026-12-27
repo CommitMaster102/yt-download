@@ -1,23 +1,25 @@
 name: Release
 
-# Pushing a tag such as v3.3.0 publishes the zip that build.sh makes
+# Actions > Release > Run workflow publishes the version that is in button.js, with the zip that build.sh makes.
+# It stops by itself if that version is already published.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The tag must be the version of the button
-        run: grep -qx "// @version      ${GITHUB_REF_NAME#v}" button/button.js
       - run: node --test tests/repo.test.mjs
       - run: bash build.sh
-      - run: gh release create "$GITHUB_REF_NAME" dist/yt-download.zip --verify-tag --generate-notes
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's|^// @version *||p' button/button.js)
+          gh release create "v$version" dist/yt-download.zip --target "$GITHUB_SHA" --generate-notes
