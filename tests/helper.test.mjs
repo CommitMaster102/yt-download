@@ -18,6 +18,14 @@ const many = (count, make) => Promise.all(Array.from({ length: count }, (_, i) =
 const folders = (h) => fs.readdirSync(path.join(h.dir, 'cache'));
 // Windows can hold a file for a moment after a download ended, and the helper goes on deleting until it is free
 const gone = (h, left = 0) => until(() => leftovers(h).length === left, 'the hidden folders to go');
+/** Another program holds this file, like an antivirus does. Returns when it does, with a promise for the end. */
+const hold = async (file, seconds) => {
+  fs.writeFileSync(file, 'x');
+  const lock = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'None'); 'open'; Start-Sleep ${seconds}; $f.Close()`]);
+  const free = new Promise((r) => lock.once('exit', r));
+  await new Promise((r) => lock.stdout.once('data', r));
+  return { free };
+};
 const leftovers = (h) => [h.videos, h.music].flatMap((d) => fs.readdirSync(d)).filter((f) => f.startsWith('.yt-download-'));
 
 describe(`helper (${KIND})`, () => {
@@ -112,6 +120,7 @@ describe(`helper (${KIND})`, () => {
       assert.ok(steps > 3, `only ${steps} steps`);
     });
     test('runs 3 at a time', async () => {
+      await gone(h); // one that is still being deleted counts too
       const ids = await many(7, async () => (await api('/start', { url: link({ seconds: 0.4 }), format: 'best' })).id);
       let most = 0;
       for (let jobs; (jobs = (await api('/jobs')).jobs.filter((j) => ids.includes(j.id))).some((j) => !ended(j)); await sleep(20)) most = Math.max(most, jobs.filter((j) => !ended(j) && j.state !== 'waiting').length);
@@ -171,13 +180,10 @@ describe(`helper (${KIND})`, () => {
       assert.equal((await download(link())).state, 'done', 'a download slot was lost');
     });
     test('files that another program holds for a while are deleted after it lets go', { skip: !WINDOWS }, async () => {
+      await gone(h);
       const { id } = await api('/start', { url: link({ seconds: 5 }), format: 'best' });
       await until(async () => (await job(id)).state === 'downloading', 'the download to run');
-      const held = path.join(h.videos, leftovers(h)[0], 'held');
-      fs.writeFileSync(held, 'x');
-      const lock = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'None'); 'open'; Start-Sleep 3; $f.Close()`]);
-      const free = new Promise((r) => lock.once('exit', r));
-      await new Promise((r) => lock.stdout.once('data', r));
+      const { free } = await hold(path.join(h.videos, leftovers(h)[0], 'held'), 3);
       await api('/cancel', { id });
       await sleep(1800); // the helper tries for a second, and then less often
       assert.equal(leftovers(h).length, 1, 'the file was not held');
@@ -480,7 +486,7 @@ describe('where to save', () => {
     assert.equal(saved(mine), 1);
     await save('best');
     assert.equal(saved(h.videos), 1);
-    assert.deepEqual(fs.readdirSync(mine).filter((f) => f.startsWith('.')), [], 'nothing else may stay there');
+    await until(() => !fs.readdirSync(mine).some((f) => f.startsWith('.')), 'everything else to go');
     await h.restart();
     assert.equal((await api('/settings')).music.path, mine);
   });
@@ -534,6 +540,8 @@ describe('interruptions', () => {
     port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const free = s.address().port; s.close(() => r(free)); }); });
   });
   after(() => h.stop());
+  // What the last test downloaded has to be gone first. A folder that Windows still holds when the helper is closed stays for 7 days.
+  beforeEach(async () => gone(h, (await api('/jobs')).jobs.filter((j) => j.state === 'interrupted').length));
   const begin = async (query = {}, asked = {}, address = '127.0.0.1') => (await api('/start', { url: link(query).replace('127.0.0.1', address), format: 'best', ...asked })).id;
   const half = (id) => until(async () => { const j = await job(id); return j.state === 'downloading' && j.done > 300000; }, 'the download to be in the middle');
   const mine = (what, url) => h.log().filter((l) => l.what === what && l.url === url);
@@ -578,7 +586,7 @@ describe('interruptions', () => {
     const ids = [await begin({ seconds: 2 }), await begin({ seconds: 2 }), await begin({ seconds: 2 }), await begin({ seconds: 2 })];
     await half(ids[2]);
     await h.restart();
-    assert.equal(leftovers(h).length, 3);
+    await gone(h, 3);
     await api('/cancel', { id: ids[0] });
     assert.equal((await job(ids[0])).state, 'cancelled');
     await gone(h, 2);
@@ -672,6 +680,7 @@ describe('interruptions', () => {
       ['best', ['a.mp4.part', 'a.mp4.part-Frag5'], ['a.mp4.part-Frag5']],
       ['best', ['a.f1.mp4', 'a.f1.mp4.part-Frag5', 'a.f2.m4a.part-Frag1', 'a.f2.m4a.part'], ['a.f1.mp4', 'a.f2.m4a.part-Frag1']], // the first one is complete
     ]) {
+      await gone(h);
       const id = await begin({ seconds: 1 }, { format });
       await half(id);
       const { url } = await job(id);
@@ -734,7 +743,7 @@ describe('interruptions', () => {
     assert.equal((await job(young)).state, 'interrupted');
     await until(() => !fs.existsSync(lost), 'the lost folder to go');
     assert.ok(fs.existsSync(recent) && fs.existsSync(other), 'only old ones with our name');
-    assert.equal(leftovers(h).length, 1);
+    await gone(h, 1);
     await h.restart();
     assert.deepEqual((await api('/jobs')).jobs.map((j) => j.id), [young]);
   });
@@ -760,8 +769,9 @@ describe('interruptions', () => {
     });
   }
   test('the setup can delete everything that is not done', async () => {
-    assert.equal(leftovers(h).length, 1);
+    await gone(h, 1);
     await h.stop();
+    if (WINDOWS) await hold(path.join(h.videos, leftovers(h)[0], 'held'), 3); // nobody tries again later, so it has to wait
     assert.equal(await new Promise((r) => h.launch(['--clean']).on('exit', r)), 0);
     assert.deepEqual([leftovers(h), fs.existsSync(path.join(h.home, 'Chosen', '.yt-download-notes'))], [[], true]);
   });
@@ -837,6 +847,9 @@ describe('long playlists', () => {
     const { waiting, running } = await counts();
     assert.ok(waiting > 1500);
     await h.restart();
+    // One that was done just before stays for 7 days when Windows still held it, because the helper that would delete it is closed
+    const known = fs.readFileSync(path.join(h.dir, 'downloads.txt'), 'utf8');
+    for (const f of leftovers(h)) if (!known.includes(f)) fs.rmSync(path.join(h.videos, f), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     const now = await counts();
     assert.ok(now.interrupted <= waiting + running && now.interrupted > waiting - 50 && now.waiting === 0, JSON.stringify(now));
     await api('/continue', { id: 'all' });
@@ -868,6 +881,7 @@ describe('long playlists', () => {
   });
   test('downloads that wait for FFmpeg do not pile up', async () => {
     await api('/clear');
+    await gone(h);
     await api('/start', { format: 'best', style: 'h264', items: list(20, (i) => [`http://127.0.0.1/v?id=pile${i}&seconds=0.1&converts=30`, '', 'x']) });
     await until(async () => (await api('/jobs')).jobs.filter((j) => j.state === 'converting').length >= 8, 'the conversions', 20000);
     await sleep(1500);

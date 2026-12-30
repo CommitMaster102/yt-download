@@ -145,7 +145,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.5.2";
+    const string Version = "3.5.3";
     const string GitHub = "https://github.com/", Api = "https://api.github.com/repos/";
     const string Tool = "CommitMaster102/yt-download", Engine = "yt-dlp/yt-dlp", ToolZip = "yt-download.zip";
     const string Release = GitHub + Engine + "/releases/latest/download/";
@@ -246,7 +246,12 @@ static class App
             Console.WriteLine(problem ?? "ok");
             return problem == null ? 0 : 1;
         }
-        if (args.Length > 0 && args[0] == "--clean") { ReadList(false); RemoveOld(TimeSpan.Zero); return 0; } // for the setup, before it removes everything
+        if (args.Length > 0 && args[0] == "--clean") // for the setup, before it removes everything
+        {
+            ReadList(false);
+            for (int i = 0; RemoveOld(TimeSpan.Zero) && i < 20; i++) Thread.Sleep(500); // nobody tries again later, so it waits for an antivirus
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "--version") { Console.WriteLine(Version); return 0; } // an older helper asks this before it lets us take its place
         bool updated = args.Length > 0 && args[0] == "--updated"; // and then it starts us with this
 
@@ -1292,8 +1297,10 @@ static class App
     }
 
     // Removes downloads that nobody continued, and folders that are not in the list, because the PC lost power or an older version made them.
-    static void RemoveOld(TimeSpan age)
+    // Returns whether another program still holds one of them.
+    static bool RemoveOld(TimeSpan age)
     {
+        bool held = false;
         List<Job> old;
         List<string> used = new List<string>();
         lock (Gate)
@@ -1313,10 +1320,13 @@ static class App
                     if (!IsOurs(d.FullName) || used.Contains(d.FullName) || (d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     DateTime last = d.LastWriteTimeUtc;
                     foreach (FileInfo f in d.GetFiles("*", SearchOption.AllDirectories)) if (f.LastWriteTimeUtc > last) last = f.LastWriteTimeUtc;
-                    if (DateTime.UtcNow - last >= age) RemoveFolder(d.FullName);
+                    if (DateTime.UtcNow - last < age) continue;
+                    RemoveFolder(d.FullName);
+                    held |= Directory.Exists(d.FullName);
                 }
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return held;
     }
 
     // Which subtitles of this video fit the wanted languages. Adds their names to `found` and returns the languages that it does not have.

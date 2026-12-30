@@ -125,6 +125,7 @@ describe('with the real yt-dlp and FFmpeg', { skip: !engine && 'yt-dlp was not f
     fs.writeFileSync(path.join(h.dir, 'settings.txt'), `choose=1\nvideos=${odd}\n`);
     for (const asked of [{ style: 'plays' }, { style: 'h265' }, { from: '1', to: '2' }]) assert.equal((await wait((await api('/start', { url: url + 'orders.html', format: 'best', ...asked })).id)).error, '');
     fs.writeFileSync(path.join(h.dir, 'settings.txt'), '');
+    await until(() => !fs.readdirSync(odd).some((f) => f.startsWith('.yt-download-')), 'the hidden folders to go');
     assert.deepEqual([fs.readdirSync(odd).length, fs.readdirSync(path.dirname(odd)).length], [3, 1]);
     const began = Date.now();
     assert.equal((await wait((await api('/start', { url: url + 'spaces.html', format: 'best', subs: 'en', from: '1', to: '3' })).id)).state, 'done');
