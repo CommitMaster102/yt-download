@@ -253,6 +253,9 @@ def ffmpeg():
         log(what='asked for options')
         say('  -request_size      <int64>      .D......... size (in bytes) of requests to make')
         sys.exit(0)
+    if '-demuxers' in args:
+        say(' D   mov,mp4,m4a     QuickTime / MOV\n D   webm_dash_manifest WebM DASH Manifest' + ('' if os.environ.get('FAKE_NO_DASH') else '\n D   dash            Dynamic Adaptive Streaming over HTTP'))
+        sys.exit(0)
     encoder = (values('-c:v') or [''])[0]
     card = encoder.endswith(('_nvenc', '_videotoolbox'))
     how = os.environ.get('FAKE_CARD', '')

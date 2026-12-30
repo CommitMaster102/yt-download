@@ -53,7 +53,7 @@ function programs() {
   return bin;
 }
 
-/** options: engine (folder with the real yt-dlp), local (allow links to this computer), idle (seconds), card, args, github (an address that stands in for GitHub) */
+/** options: engine (folder with the real yt-dlp), local (allow links to this computer), idle (seconds), card, noDash (an FFmpeg like the one of Homebrew), args, github (an address that stands in for GitHub) */
 export async function start(options = {}) {
   const o = { local: true, idle: 0, card: '', args: [], ...options };
   // An awkward name on purpose: spaces, % and accents must all work
@@ -100,7 +100,7 @@ export async function start(options = {}) {
 
   const log = path.join(dir, 'log');
   fs.mkdirSync(log);
-  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: path.join(home, 'Local'), APPDATA: path.join(home, 'Roaming') };
+  const env = { ...process.env, HOME: home, FAKE_LOG: log, FAKE_CARD: o.card, FAKE_NO_DASH: o.noDash ? '1' : '', FAKE_SCRIPT: FAKE, FAKE_PYTHON: PYTHON, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: path.join(home, 'Local'), APPDATA: path.join(home, 'Roaming') };
   if (!o.engine) {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
     env[key] = programs() + path.delimiter + env[key];

@@ -145,7 +145,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.5.1";
+    const string Version = "3.5.2";
     const string GitHub = "https://github.com/", Api = "https://api.github.com/repos/";
     const string Tool = "CommitMaster102/yt-download", Engine = "yt-dlp/yt-dlp", ToolZip = "yt-download.zip";
     const string Release = GitHub + Engine + "/releases/latest/download/";

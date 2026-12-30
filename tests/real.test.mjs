@@ -156,6 +156,9 @@ describe('with the real yt-dlp and FFmpeg', { skip: !engine && 'yt-dlp was not f
     });
   }
 
+  // Homebrew builds FFmpeg without DASH, so it cannot take a part from a site that has nothing else
+  const DASH = /^\s*D\S*\s+dash\s/m.test(execFileSync('ffmpeg', ['-hide_banner', '-demuxers'], { encoding: 'utf8' }));
+  const refused = async (page, asked, format = 'best', style = 'small') => assert.match((await wait((await api('/start', { url: url + page, format, style, ...asked })).id)).error, /^The part cannot be taken/);
   const take = async (page, asked, format = 'best', style = 'small') => {
     const { id, error } = await api('/start', { url: url + page, format, style, ...asked });
     const j = await wait(id ?? assert.fail(error));
@@ -166,6 +169,7 @@ describe('with the real yt-dlp and FFmpeg', { skip: !engine && 'yt-dlp was not f
   };
   for (const [name, page, style, expected] of [['a plain file', 'clock.mp4', 'plays', 'aac+h264'], ['the smaller file', 'clock/v.mpd', 'small', 'av1+opus'], ['H.265', 'clock.mp4', 'h265', 'aac+hevc'], ['AV1', 'clock.mp4', 'av1', 'av1+opus']]) {
     test(`a part starts and ends exactly where you want it: ${name}`, async () => {
+      if (page.endsWith('.mpd') && !DASH) return refused(page, { from: '5.5', to: '9' }, 'best', style);
       const { file } = await take(page, { from: '5.5', to: '9' }, 'best', style); // the last full picture before that is at 4 seconds
       assert.match(path.basename(file), /0m05\.5s-0m09s.*\.mp4$/);
       near(startOf(file), 5.5, 'start');
@@ -180,7 +184,8 @@ describe('with the real yt-dlp and FFmpeg', { skip: !engine && 'yt-dlp was not f
   });
   for (const format of ['sound', 'mp3', 'm4a', 'wav']) {
     test(`a part of the sound: ${format}`, async () => {
-      for (const page of ['clock.mp4', 'clock/v.mpd']) near(seconds((await take(page, { from: '5.5', to: '9', cover: '1' }, format)).file), 3.5, page);
+      if (!DASH) await refused('clock/v.mpd', { from: '5.5', to: '9' }, format);
+      for (const page of ['clock.mp4', ...(DASH ? ['clock/v.mpd'] : [])]) near(seconds((await take(page, { from: '5.5', to: '9', cover: '1' }, format)).file), 3.5, page);
     });
   }
   const chapters = (file) => probe(file, '-show_chapters').chapters.map((c) => [c.tags.title, Math.round(c.start_time), Math.round(c.end_time)]);
@@ -348,7 +353,8 @@ c.commit()`, path.join(fox, 'cookies.sqlite'), SECRET]);
           if (!now) break; // it was done a moment earlier
           assert.equal(now.state, 'interrupted');
           await api('/continue', { id });
-          if (point === 0.6) for (shown = 0; !shown && !ended(j = await job(id)); await sleep(3)) if (j.state === 'downloading') { await sleep(300); j = await job(id); shown = j.done / j.total; }
+          // yt-dlp needs a moment until it has counted what is here, on a slow computer more than a second
+          if (point === 0.6) for (const end = Date.now() + 5000; shown <= 0.5 && Date.now() < end && !ended(j = await job(id)); await sleep(50)) if (j.state === 'downloading') shown = j.done / j.total;
         }
         assert.ok(shown > 0.5 && shown <= 1, `it shows ${shown}, although 60% were here`);
         const last = await wait(id).catch(() => null); // null when it was done before the last stop
