@@ -1,10 +1,8 @@
 name: CI
 
 on:
-  # For a change without a pull request: push it to check-first, and the same commit to main when it is green.
-  # The rule of main does not count a run that was started by hand.
   push:
-    branches: [main, check-first]
+    branches: [main]
   pull_request:
   workflow_dispatch:       # a full run on demand, which never skips anything
   schedule:
