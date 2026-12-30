@@ -145,7 +145,7 @@ static class App
 {
     const int Port = 47813;
     const int ProbeKeep = 20; // small on purpose: about 4 KB of memory and one small file each
-    const string Version = "3.5.0";
+    const string Version = "3.5.1";
     const string GitHub = "https://github.com/", Api = "https://api.github.com/repos/";
     const string Tool = "CommitMaster102/yt-download", Engine = "yt-dlp/yt-dlp", ToolZip = "yt-download.zip";
     const string Release = GitHub + Engine + "/releases/latest/download/";
@@ -1273,7 +1273,16 @@ static class App
     static void Forget(params Job[] jobs)
     {
         AddToList(jobs, true);
-        foreach (Job j in jobs) RemoveOurs(j.Temp);
+        List<string> held = new List<string>();
+        foreach (Job j in jobs) { RemoveOurs(j.Temp); if (IsOurs(j.Temp) && Directory.Exists(j.Temp)) held.Add(j.Temp); }
+        if (held.Count == 0) return;
+        // An antivirus can hold a file for longer. No other download gets this folder, so there is no hurry.
+        Thread t = new Thread(delegate()
+        {
+            for (int i = 0; i < 120 && held.Count > 0; i++) { Thread.Sleep(1000); held.RemoveAll(delegate(string d) { RemoveFolder(d); return !Directory.Exists(d); }); }
+        });
+        t.IsBackground = true;
+        t.Start();
     }
 
     static void RemoveOurs(string temp)

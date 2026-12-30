@@ -168,6 +168,20 @@ describe(`helper (${KIND})`, () => {
       await until(() => h.log().filter((l) => l.what === 'child').every((l) => !alive(l.pid)), 'programs started by yt-dlp to end');
       assert.equal((await download(link())).state, 'done', 'a download slot was lost');
     });
+    test('files that another program holds for a while are deleted after it lets go', { skip: !WINDOWS }, async () => {
+      const { id } = await api('/start', { url: link({ seconds: 5 }), format: 'best' });
+      await until(async () => (await job(id)).state === 'downloading', 'the download to run');
+      const held = path.join(h.videos, leftovers(h)[0], 'held');
+      fs.writeFileSync(held, 'x');
+      const lock = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'None'); 'open'; Start-Sleep 3; $f.Close()`]);
+      const free = new Promise((r) => lock.once('exit', r));
+      await new Promise((r) => lock.stdout.once('data', r));
+      await api('/cancel', { id });
+      await sleep(1800); // the helper tries for a second, and then less often
+      assert.equal(leftovers(h).length, 1, 'the file was not held');
+      await free;
+      await until(() => leftovers(h).length === 0, 'the files to go');
+    });
   });
 
   describe('converting', () => {
@@ -476,6 +490,7 @@ describe('where to save', () => {
       assert.equal((await pick(mine)).problem, '', name);
       assert.equal((await pick(mine, 'videos')).problem, '', name);
       for (const asked of [{ format: 'mp3' }, { style: 'h264' }, { subs: 'en', beside: '1' }, { from: '1', to: '3' }]) assert.equal((await wait((await api('/start', { url: link({ subs: 'en' }), format: 'best', ...asked })).id)).error, '', name);
+      await until(() => !fs.readdirSync(mine).some((f) => f.startsWith('.yt-')), 'the hidden folder to go'); // right after a download is done
       assert.equal(fs.readdirSync(mine).length, 5, `${name}: ${fs.readdirSync(mine)}`);
     }
     assert.deepEqual(fs.readdirSync(path.join(h.home, 'odd')).sort(), names.sort(), 'it made another folder');
