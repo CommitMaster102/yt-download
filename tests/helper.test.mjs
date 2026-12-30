@@ -16,6 +16,8 @@ let n = 0;
 const link = (options = {}) => `http://127.0.0.1/v?${new URLSearchParams({ id: `id${++n}`, ...options })}`;
 const many = (count, make) => Promise.all(Array.from({ length: count }, (_, i) => make(i)));
 const folders = (h) => fs.readdirSync(path.join(h.dir, 'cache'));
+// Windows can hold a file for a moment after a download ended, and the helper goes on deleting until it is free
+const gone = (h, left = 0) => until(() => leftovers(h).length === left, 'the hidden folders to go');
 const leftovers = (h) => [h.videos, h.music].flatMap((d) => fs.readdirSync(d)).filter((f) => f.startsWith('.yt-download-'));
 
 describe(`helper (${KIND})`, () => {
@@ -555,7 +557,8 @@ describe('interruptions', () => {
     const last = await wait(id);
     assert.deepEqual([last.state, last.resumed], ['done', true], last.error);
     assert.ok(wentOn(j.url), 'it started from zero');
-    assert.deepEqual([saved(j).length, leftovers(h)], [2, []]);
+    assert.equal(saved(j).length, 2);
+    await gone(h);
     await h.restart();
     assert.deepEqual((await api('/jobs')).jobs, [], 'what is done must not come back');
   });
@@ -577,9 +580,10 @@ describe('interruptions', () => {
     await h.restart();
     assert.equal(leftovers(h).length, 3);
     await api('/cancel', { id: ids[0] });
-    assert.deepEqual([(await job(ids[0])).state, leftovers(h).length], ['cancelled', 2]);
+    assert.equal((await job(ids[0])).state, 'cancelled');
+    await gone(h, 2);
     await api('/cancel', { id: 'all' });
-    assert.deepEqual(leftovers(h), []);
+    await gone(h);
     await h.restart();
     assert.deepEqual((await api('/jobs')).jobs, []);
   });
@@ -1411,7 +1415,8 @@ describe('attacks', () => {
       assert.notEqual(j.error, '');
     }
     assert.equal((await wait(other)).state, 'done');
-    assert.deepEqual([leftovers(h), h.output], [[], '']);
+    await gone(h);
+    assert.equal(h.output, '');
   });
   test('a site can name its formats as it likes', async () => {
     h = await start();
@@ -1484,7 +1489,8 @@ describe('attacks', () => {
     assert.ok(jobs.some((j) => j.id === id && j.state === 'interrupted'), 'the good one is gone');
     assert.ok(jobs.every((j) => j.url.startsWith('http://127.0.0.1/')), 'a download without a link came back');
     await api('/cancel', { id: 'all' });
-    assert.deepEqual([leftovers(h), h.output], [[], '']);
+    await gone(h);
+    assert.equal(h.output, '');
     assert.equal((await download(link())).state, 'done');
     await h.restart();
     assert.deepEqual((await api('/jobs')).jobs, []);
@@ -1539,7 +1545,8 @@ describe('attacks', () => {
       assert.deepEqual([j.state, j.error], ['error', error]);
     }
     assert.match((await download(link({ video: '' }), 'best', 'h264')).error, /no picture to convert/);
-    assert.deepEqual([leftovers(h), fs.readdirSync(h.videos), h.output], [[], [], '']);
+    await gone(h);
+    assert.deepEqual([fs.readdirSync(h.videos), h.output], [[], '']);
   });
   test('an empty key opens the door to nobody', async () => {
     h = await start();
