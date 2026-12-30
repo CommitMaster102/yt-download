@@ -41,6 +41,8 @@ if (Test-Path -LiteralPath $Exe) {
     $pick = Read-Host '  Choose 1 or 2'
     if ($pick -eq '2') {
         Stop-Helper
+        # Downloads that are not finished have hidden folders in Music and Videos. The pipe makes PowerShell wait for it.
+        if (Test-Path -LiteralPath (Join-Path $Dir 'downloads.txt')) { & $Exe --clean | Out-Null }
         Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $Dir -Recurse -Force
         Remove-Extra 'yt-dlp.yt-dlp' 'yt-dlp from the first version. Say n if you use the yt-dlp command yourself.'
@@ -60,8 +62,8 @@ New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 
 foreach ($file in $Files) { Copy-Item -LiteralPath (Join-Path $Root $file) -Destination $Dir -Force }
 
-# The secret key stops websites from talking to the helper. It stays the same when you update.
-if (-not (Test-Path -LiteralPath (Join-Path $Dir 'key.txt'))) {
+# The secret key stops websites from talking to the helper. It stays the same when you update. A full disk or lost power can damage it, and then it gets a new one.
+if ("$(Get-Content -LiteralPath (Join-Path $Dir 'key.txt') -ErrorAction SilentlyContinue)" -notmatch '^[0-9a-f]{64}$') {
     $bytes = New-Object byte[] 32
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     Save 'key.txt' ([BitConverter]::ToString($bytes).Replace('-', '').ToLower())

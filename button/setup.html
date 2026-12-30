@@ -54,6 +54,8 @@
   // Private windows can refuse to remember things. The page works without it.
   const memory = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* not needed */ } } };
   const opened = Date.now();
+  let updated = location.hash === '#update'; // the panel opened this page after an update, so the question of the script manager opens by itself
+  if (updated) memory.set('have', '1');
 
   // Which browser this is. Empty when it cannot be known for sure: then the page never claims that something is missing.
   function thisBrowser(browsers) {
@@ -93,6 +95,11 @@
     const stuck = memory.get('clicked') && Date.now() - opened > 3000;
     $('stuck').hidden = !stuck;
     $('wait').hidden = !!stuck;
+    if (updated) {
+      updated = false;
+      history.replaceState(null, '', location.pathname); // so that Back does not do it again
+      $('install').click();
+    }
     return false;
   }
 

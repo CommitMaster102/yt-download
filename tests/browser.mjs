@@ -5,7 +5,14 @@ import { chromium } from 'playwright-core';
 import { ROOT } from './start.mjs';
 
 export const SCRIPT = (mode = 'link') => fs.readFileSync(path.join(ROOT, 'button', 'button.js'), 'utf8').replaceAll('__KEY__', 'test-key').replaceAll('__MODE__', mode);
-export const launch = () => chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--no-sandbox'] } : { channel: 'chrome', args: ['--no-sandbox'] });
+// The first of these browsers that is on this computer. CHROME can name another one.
+const { env } = process;
+const BROWSER = env.CHROME || [
+  ...['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe', 'BraveSoftware/Brave-Browser/Application/brave.exe'].flatMap((file) => [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map((folder) => path.join(folder, file))),
+  ...['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'].map((name) => `/Applications/${name}.app/Contents/MacOS/${name}`),
+  ...['google-chrome', 'microsoft-edge', 'brave-browser', 'chromium'].map((name) => `/usr/bin/${name}`),
+].find((file) => fs.existsSync(file));
+export const launch = () => chromium.launch({ executablePath: BROWSER, args: ['--no-sandbox'] });
 
 const video = (height, width, vcodec, filesize) => ({ height, width, fps: 25, ext: 'mp4', vcodec, acodec: 'none', filesize });
 export const FORMATS = [video(2160, 3840, 'vp9', 910e6), video(2160, 3840, 'av01.0', 490e6), video(1080, 1920, 'avc1', 210e6), video(1080, 1920, 'av01.0', 96e6), video(720, 1280, 'avc1', 90e6),
@@ -33,6 +40,8 @@ export async function open(browser, url, { helper = () => ({ ok: true }), store 
     window.__saved = saved;
     window.GM_getValue = (k, d) => (k in saved ? saved[k] : d);
     window.GM_setValue = (k, v) => { saved[k] = v; };
+    window.__tabs = [];
+    window.GM_openInTab = (address, how) => { window.__tabs.push([address, how.active]); };
     window.GM_registerMenuCommand = (name, run) => { window.__menu = run; };
     window.GM_xmlhttpRequest = (d) => {
       let over = false;
@@ -54,8 +63,15 @@ export async function open(browser, url, { helper = () => ({ ok: true }), store 
     button: root.locator('.main'),
     panel: root.locator('.panel'),
     go: root.locator('.go'),
+    other: root.locator('.other'),
     link: root.locator('.head .link'),
     parts: root.locator('.part .chip'),
+    gear: root.locator('.tools .round'),
+    back: root.locator('.prefs .round'),
+    option: (text) => root.locator('.opt', { hasText: text }),
+    slice: root.locator('.slice'),
+    news: root.locator('.news'),
+    times: root.locator('.time'),
     chip: (text) => root.locator('.chips .chip', { hasText: text }),
     text: async () => (await root.locator('.panel').innerText()).replace(/\n+/g, ' | '),
     move: (to) => page.evaluate((u) => history.pushState({}, '', u), to),

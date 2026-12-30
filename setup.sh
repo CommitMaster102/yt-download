@@ -45,6 +45,8 @@ if [ -f "$DIR/helper.py" ]; then
     2) stop_helper
        if [ "$SYSTEM" = linux ] && [ -f "$UNITS/yt-download.socket" ]; then systemctl --user disable yt-download.socket 2>/dev/null || true; fi
        rm -f "$AGENT" "$UNITS/yt-download.socket" "$UNITS/yt-download.service" "$DESKTOP"
+       # Downloads that are not finished have hidden folders in Music and Videos
+       if [ -f "$DIR/downloads.txt" ]; then python3 "$DIR/helper.py" --clean || true; fi
        rm -rf "${DIR:?}"
        say 'Removed. Delete the script in OrangeMonkey too.'
        say 'FFmpeg stays, because other programs may use it.'
@@ -66,6 +68,7 @@ if [ "$SYSTEM" = mac ]; then
       It only lets macOS start the helper when you click the button.
     - Your Music and Movies folders: to save files there. If macOS asks, click Allow.
   It does not need your password, the screen, the keyboard, Full Disk Access or your browser data.
+  Only the setting "Videos that need a login" reads the login of a browser. It is off at the start.
 
 TEXT
 fi
@@ -106,9 +109,9 @@ mkdir -p "$DIR"
 chmod 700 "$DIR"
 cp "$HERE/helper/helper.py" "$HERE/button/button.js" "$HERE/button/setup.html" "$DIR/"
 
-# The secret key stops websites from talking to the helper. It stays the same when you update.
+# The secret key stops websites from talking to the helper. It stays the same when you update. A full disk or lost power can damage it, and then it gets a new one.
 umask 077
-[ -s "$DIR/key.txt" ] || "$PYTHON" -c 'import secrets; print(secrets.token_hex(32))' > "$DIR/key.txt"
+grep -Eqsx '[0-9a-f]{64}' "$DIR/key.txt" || "$PYTHON" -c 'import secrets; print(secrets.token_hex(32))' > "$DIR/key.txt"
 KEY=$(cat "$DIR/key.txt")
 
 say 'Downloading the newest yt-dlp and checking it'

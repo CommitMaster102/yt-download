@@ -1,13 +1,15 @@
 // Installs the tool for real on this computer, so it runs only on GitHub's machines (or with ALLOW_SETUP_TEST=1).
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { installedFolder } from './engine.mjs';
 import { unpack } from './package.mjs';
-import { until, WINDOWS } from './start.mjs';
+import { ROOT, until, WINDOWS } from './start.mjs';
 
 const allowed = process.env.GITHUB_ACTIONS || process.env.ALLOW_SETUP_TEST;
 const dir = installedFolder();
@@ -64,5 +66,39 @@ describe('setup', { skip: !allowed && 'it would change your installed copy' }, (
     assert.notEqual(read('engine.txt'), old);
     await awake();
     assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('engine-')), [read('engine.txt')]);
+  });
+  test('a key that a full disk or lost power damaged is replaced', () => {
+    fs.writeFileSync(path.join(dir, 'key.txt'), '\0'.repeat(64));
+    const r = setup('1\n\n\n', '--update');
+    assert.match(r.text, /Done\. Finish in/, r.text);
+    assert.match(read('key.txt'), /^[0-9a-f]{64}$/);
+  });
+  // On Windows no system program is involved, so tests/helper.test.mjs shows everything there
+  test('the Update button works under launchd and systemd', { skip: WINDOWS }, async () => {
+    const file = path.join(dir, 'helper.py');
+    const real = fs.readFileSync(file, 'utf8');
+    const [, version] = real.match(/VERSION = '(.+?)'/);
+    const zip = fs.readFileSync(path.join(ROOT, 'dist', 'yt-download.zip'));
+    const web = http.createServer((q, r) => {
+      const tool = q.url.startsWith('/repos/CommitMaster102/');
+      r.end(q.url.endsWith('.zip') ? zip : JSON.stringify({ tag_name: tool ? 'v' + version : '2000.01.01', assets: [{ name: 'yt-download.zip', digest: 'sha256:' + createHash('sha256').update(zip).digest('hex') }] }));
+    });
+    await new Promise((r) => web.listen(0, '127.0.0.1', r));
+    const hub = `http://127.0.0.1:${web.address().port}/`;
+    try {
+      // An older version of the same helper, which takes this one for the newest
+      fs.writeFileSync(file, real.replace(`VERSION = '${version}'`, "VERSION = '0.0.1'").replace("'https://github.com/'", `'${hub}'`).replace("'https://api.github.com/repos/'", `'${hub}repos/'`));
+      stop();
+      await sleep(1500);
+      assert.equal((await ask('/ping')).version, '0.0.1');
+      await ask('/update', 'do=all');
+      let now;
+      await until(async () => { now = await ask('/update', 'do=state').catch(() => now); return !now.step; }, 'the end of the update', 90000);
+      assert.deepEqual([now.version, now.problem], [version, '']);
+      assert.equal(fs.readFileSync(file, 'utf8'), real);
+      stop();
+      await sleep(1500);
+      assert.equal((await ask('/ping')).version, version, 'it does not wake up anymore');
+    } finally { web.close(); fs.writeFileSync(file, real); }
   });
 });
