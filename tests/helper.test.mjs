@@ -397,6 +397,21 @@ describe(`helper (${KIND})`, () => {
   test('it never printed an error', () => assert.equal(h.output, ''));
 });
 
+// Homebrew builds FFmpeg without DASH. The ones for Windows and of the Linux systems have it.
+test('a part with an FFmpeg that cannot read DASH', { skip: KIND === 'cs' && 'only for Mac and Linux' }, async () => {
+  const h = await start({ noDash: true });
+  const formats = async (asked, url = link()) => { assert.equal((await wait((await api('/start', { url, format: 'best', ...asked })).id)).error, ''); const { args } = h.log().filter((l) => l.what === 'download').at(-1); return args[args.indexOf('-f') + 1]; };
+  const part = { from: '1', to: '3' };
+  try {
+    assert.equal(await formats({}), 'bv*+ba/b', 'yt-dlp itself can read DASH');
+    assert.equal(await formats(part), 'bv*[protocol!*=dash]+ba[protocol!*=dash]/b[protocol!*=dash]/bv*+ba/b');
+    assert.equal(await formats({ ...part, format: 'm4a' }), 'ba[ext=m4a][protocol!*=dash]/ba[protocol!*=dash]/b[protocol!*=dash]/ba[ext=m4a]/ba/b');
+    assert.equal(await formats(part, 'https://www.youtube.com/watch?v=' + 'y'.repeat(11)), 'bv*+ba/b', 'the links of YouTube go to FFmpeg directly');
+    const only = await api('/start', { url: link({ fail: 'download', says: 'ffmpeg exited with code 183' }), format: 'best', ...part });
+    assert.match((await wait(only.id)).error, /^The part cannot be taken.*Download the whole video/);
+  } finally { await h.stop(); }
+});
+
 describe('graphics card', () => {
   for (const [card, how] of [['works', 'gpu'], ['breaks', 'cpu']]) {
     test(`a card that ${card} ends on the ${how}`, async () => {

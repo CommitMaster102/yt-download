@@ -29,7 +29,7 @@ import zipfile
 from urllib.parse import parse_qsl, quote, urlsplit
 
 PORT = 47813
-VERSION = '3.5.1'
+VERSION = '3.5.2'
 MAC = sys.platform == 'darwin'
 DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(DIR, 'cache')
@@ -122,6 +122,7 @@ probes = collections.OrderedDict()  # oldest first
 jobs = []
 gpu = {}
 sized = None  # whether FFmpeg can ask for a file in small pieces, once somebody needed to know
+dashes = None  # and whether it can read DASH
 pick_task = None  # Python forgets a task that nobody holds
 picking = pick_problem = ''  # the folder that the open window is for, and what went wrong with the last one
 running = set()  # every child process, so none is left behind
@@ -596,7 +597,11 @@ async def run_job(job, slot):
         # yt-dlp leaves out pieces that it cannot get. After a lost connection the video would have a hole.
         if not job.skip:
             args.append('--abort-on-unavailable-fragments')
-        args += pick_format(job, forced, part)
+        picked = pick_format(job, forced, part)
+        without = part and not is_youtube(job.url) and not await reads_dash()  # the links of YouTube go to FFmpeg directly
+        if without:
+            picked[1] = re.sub(r'[^+/]+', r'\g<0>[protocol!*=dash]', picked[1]) + '/' + picked[1]
+        args += picked
         if part:
             args += await pick_part(job, sound)
         chapters = []
@@ -748,6 +753,8 @@ async def run_job(job, slot):
             job.file = final
             job.state = 'done'
             return False
+        if code != 0 and without and 'code 183' in err:  # invalid data
+            raise Problem('The part cannot be taken, because the FFmpeg on this computer cannot read what this site sends. Download the whole video instead')
         if code != 0 or not job.file:
             raise Problem(without_advice(clean_error(err, 'The download stopped (code %s)' % code)))
         job.done = job.total
@@ -992,6 +999,16 @@ async def pick_part(job, sound):
         if sized:
             args += ['--downloader-args', 'ffmpeg_i:-request_size 10000000']
     return args
+
+
+async def reads_dash():
+    """DASH is a list of the pieces of a video. Homebrew builds FFmpeg without it, and then it can only take a part from other formats."""
+    global dashes
+    if dashes is None:
+        names = []
+        await finish(await run('ffmpeg', ['-hide_banner', '-demuxers']), names.append)
+        dashes = any(re.match(r'\s*D\S*\s+dash\s', n) for n in names)
+    return dashes
 
 
 def pick_format(job, forced, part):
