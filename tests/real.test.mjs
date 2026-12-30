@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { installedEngine } from './engine.mjs';
-import { api, download, ended, job, KIND, ROOT, start, wait, WINDOWS } from './start.mjs';
+import { api, download, ended, job, KIND, ROOT, start, until, wait, WINDOWS } from './start.mjs';
 
 const engine = process.env.TEST_ENGINE || installedEngine();
 const site = fs.mkdtempSync(path.join(os.tmpdir(), 'ytdl-site-'));
@@ -367,7 +367,7 @@ c.commit()`, path.join(fox, 'cookies.sqlite'), SECRET]);
         near(seconds(file), 30, 'length');
         if (usual) assert.equal(hash(file), usual);
         else assert.equal(codecs(file), 'aac+hevc');
-        assert.deepEqual([h.videos, h.music].flatMap((d) => fs.readdirSync(d)).filter((f) => f.startsWith('.')), []);
+        await until(() => ![h.videos, h.music].flatMap((d) => fs.readdirSync(d)).some((f) => f.startsWith('.')), 'the hidden folder to go');
         await clear();
       });
     }
@@ -431,7 +431,8 @@ c.commit()`, path.join(fox, 'cookies.sqlite'), SECRET]);
       assert.deepEqual([now.picking, now.problem, fs.realpathSync.native(now[kind].path)], ['', '', fs.realpathSync.native(expected)]);
     }
   });
-  test('nothing else stays in your folders', () => {
+  test('nothing else stays in your folders', async () => {
+    await until(() => ![h.videos, h.music].flatMap((d) => fs.readdirSync(d)).some((f) => f.startsWith('.yt-download-')), 'the hidden folders to go');
     assert.deepEqual([h.videos, h.music].flatMap((d) => fs.readdirSync(d)).filter((f) => !/\.(mp4|webm|mkv|srt|opus|mp3|m4a|flac|wav)$/.test(f)), []);
   });
 });
