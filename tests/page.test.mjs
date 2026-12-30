@@ -90,7 +90,7 @@ describe('setup page', { concurrency: 4 }, () => {
     await sees('delete the one with the lower version');
   }));
   test('after the Update button of the panel, the question of the script manager opens by itself, once', on({ button: 'old', managers: [] }, { hash: '#update' }, async ({ page, sees, hidden }) => {
-    await until(() => page.url().endsWith('/YT-Download-Button.user.js'), 'the script');
+    await page.waitForURL('**/YT-Download-Button.user.js'); // until it has loaded, because Chrome cannot go back while it still changes the page
     await page.goBack();
     await sees('Update the button');
     await hidden('First, get OrangeMonkey');
