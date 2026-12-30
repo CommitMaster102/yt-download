@@ -421,7 +421,8 @@ c.commit()`, path.join(fox, 'cookies.sqlite'), SECRET]);
       assert.match(seen, /^topmost True, in front (True|False), closed$/);
       let now;
       for (let i = 0; (now = await api('/settings')).picking && i < 100; i++) await sleep(50); // the file is read after the window is gone
-      assert.deepEqual([now.picking, now.problem, now[kind].path], ['', '', expected]);
+      // Windows can give the folder for temporary files with a short name, such as RUNNER~1, and the window answers with the full one
+      assert.deepEqual([now.picking, now.problem, fs.realpathSync.native(now[kind].path)], ['', '', fs.realpathSync.native(expected)]);
     }
   });
   test('nothing else stays in your folders', () => {
