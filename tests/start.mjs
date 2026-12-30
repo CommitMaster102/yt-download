@@ -19,7 +19,13 @@ const all = [];
 function compile(source, target, define) {
   const csc = ['Framework64', 'Framework'].map((f) => path.join(process.env.SystemRoot || '', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe')).find((f) => WINDOWS && fs.existsSync(f));
   if (csc) execFileSync(csc, ['/nologo', `/out:${target}`, ...(define ? [`/define:${define}`] : []), '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', source]);
-  else execFileSync('mcs', ['-langversion:5', `-out:${target}`, ...(define ? [`-d:${define}`] : []), '-r:System.IO.Compression.FileSystem', source]);
+  else execFileSync('mcs', ['-langversion:5', `-out:${target}`, ...(define ? [`-d:${define}`] : []), '-r:System.IO.Compression.FileSystem', '-r:System.Web.Extensions', source]);
+}
+
+/** Packs files into a zip: { 'name/in/the.zip': 'file on the disk' } */
+export function zip(target, files) {
+  execFileSync(PYTHON, ['-c', 'import json, sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n    for name, file in json.loads(sys.argv[2]).items(): z.write(file, name)', target, JSON.stringify(files)]);
+  return target;
 }
 
 function swap(text, from, to) {
@@ -27,8 +33,13 @@ function swap(text, from, to) {
   return text.replace(from, () => to);
 }
 
-const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'ytdl-build-'));
-all.push(shared);
+/** A new folder that is deleted when the tests end */
+export function folder(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), name));
+  all.push(dir);
+  return dir;
+}
+const shared = folder('ytdl-build-');
 
 function programs() {
   // The stand ins for yt-dlp, ffmpeg and ffprobe, made once
@@ -38,16 +49,15 @@ function programs() {
   if (WINDOWS) {
     compile(path.join(ROOT, 'tests', 'fake', 'stub.cs'), path.join(shared, 'stub.exe'));
     for (const n of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno']) fs.copyFileSync(path.join(shared, 'stub.exe'), path.join(bin, n + '.exe'));
-  } else for (const n of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno']) fs.writeFileSync(path.join(bin, n), `#!/bin/sh\nexec "${PYTHON}" "${FAKE}" ${n} "$@"\n`, { mode: 0o755 });
+  } else for (const n of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno', 'zenity', 'osascript']) fs.writeFileSync(path.join(bin, n), `#!/bin/sh\nexec "${PYTHON}" "${FAKE}" ${n} "$@"\n`, { mode: 0o755 });
   return bin;
 }
 
-/** options: engine (folder with the real yt-dlp), local (allow links to this computer), idle (seconds), card, args */
+/** options: engine (folder with the real yt-dlp), local (allow links to this computer), idle (seconds), card, args, github (an address that stands in for GitHub) */
 export async function start(options = {}) {
   const o = { local: true, idle: 0, card: '', args: [], ...options };
   // An awkward name on purpose: spaces, % and accents must all work
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ytdl 100% ñ '));
-  all.push(dir);
+  const dir = folder('ytdl 100% ñ ');
   const home = path.join(dir, 'home');
   for (const f of ['Music', 'Videos', 'Movies']) fs.mkdirSync(path.join(home, f), { recursive: true });
   const engine = path.join(dir, 'engine-000000000000');
@@ -64,17 +74,21 @@ export async function start(options = {}) {
 
   let source = fs.readFileSync(path.join(ROOT, 'helper', `helper.${KIND}`), 'utf8').replace(/\r\n/g, '\n');
   let command;
+  // Without a stand in, no test may ask the real GitHub
+  source = swap(swap(source, KIND === 'py' ? "'https://github.com/'" : '"https://github.com/"', JSON.stringify(o.github || 'http://127.0.0.1:9/')), KIND === 'py' ? "'https://api.github.com/repos/'" : '"https://api.github.com/repos/"', JSON.stringify((o.github || 'http://127.0.0.1:9/') + 'repos/'));
   if (KIND === 'py') {
     source = swap(source, '\nPORT = 47813\n', `\nPORT = ${PORT}\n`);
     if (o.local) source = swap(source, '\nALLOW_LOCAL = False\n', '\nALLOW_LOCAL = True\n');
+    if (o.listLimit) source = swap(source, 'LIST_LIMIT = 60', `LIST_LIMIT = ${o.listLimit}`);
     if (o.idle) source = swap(swap(source, 'IDLE_LIMIT = 300', `IDLE_LIMIT = ${o.idle}`), 'await asyncio.sleep(15)', 'await asyncio.sleep(0.2)');
     fs.writeFileSync(path.join(dir, 'helper.py'), source);
     command = [PYTHON, path.join(dir, 'helper.py')];
   } else {
     source = swap(source, 'const int Port = 47813;', `const int Port = ${PORT};`);
     if (!o.local) source = source.replace('#if !TEST', '#if TEST');
+    if (o.listLimit) source = swap(source, 'ListLimit = TimeSpan.FromSeconds(60)', `ListLimit = TimeSpan.FromSeconds(${o.listLimit})`);
     if (o.idle) source = swap(swap(source, 'IdleLimit = TimeSpan.FromMinutes(5)', `IdleLimit = TimeSpan.FromSeconds(${o.idle})`), 'null, 15000, 15000', 'null, 200, 200');
-    const id = `helper-${o.local}-${o.idle}`;
+    const id = `helper-${o.local}-${o.idle}-${o.listLimit}-${(o.github || '').replace(/\W+/g, '')}`;
     const built = path.join(shared, id + '.exe');
     if (!fs.existsSync(built)) {
       fs.writeFileSync(path.join(shared, id + '.cs'), source);
@@ -94,7 +108,8 @@ export async function start(options = {}) {
   const from = path.join(home, 'from'); // the setup starts it from the unpacked zip, not from its own folder
   const launch = (args = o.args) => {
     fs.mkdirSync(from, { recursive: true });
-    return spawn(command[0], [...command.slice(1), ...args], { cwd: from, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const [program, ...line] = [...h.launcher, ...command, ...args];
+    return spawn(program, line, { cwd: from, env, stdio: ['ignore', 'pipe', 'pipe'] });
   };
   // Where browsers keep their profiles on this system
   const at = KIND === 'cs' ? 0 : process.platform === 'darwin' ? 1 : 2;
@@ -108,17 +123,21 @@ export async function start(options = {}) {
     'Opera GX': ['Roaming/Opera Software/Opera GX Stable', 'com.operasoftware.OperaGX', 'opera-gx'],
     Chromium: ['Local/Chromium/User Data', 'Chromium', 'chromium'],
   }).map(([name, where]) => [name, path.join(place, where[at])]));
-  const h = { dir, home, from, browsers, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
-  h.process = launch();
-  h.exited = new Promise((r) => h.process.on('exit', r));
-  for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });
+  const h = { dir, home, from, source, launcher: [], version: source.match(/V(?:ERSION|ersion) = ['"]([\d.]+)/)[1], engineFile, browsers, launch, videos: path.join(home, process.platform === 'darwin' ? 'Movies' : 'Videos'), music: path.join(home, 'Music'), output: '' };
+  const awake = async (answers = true) => {
+    h.process = launch();
+    h.exited = new Promise((r) => h.process.on('exit', r));
+    for (const s of ['stdout', 'stderr']) h.process[s].on('data', (d) => { h.output += d; });
+    for (let i = 0; ; i++) {
+      try { const { ok, status } = await api('/ping'); if (ok || (!answers && status)) break; } catch { /* not awake yet */ }
+      if (i > 200 || h.process.exitCode !== null) throw new Error(`The helper did not start (code ${h.process.exitCode}): ${h.output}`);
+      await sleep(50);
+    }
+  };
   h.log = () => fs.readdirSync(log).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(log, f), 'utf8')));
-  h.stop = async () => { h.process.kill('SIGKILL'); await h.exited; };
-  for (let i = 0; ; i++) {
-    try { if ((await api('/ping')).ok) break; } catch { /* not awake yet */ }
-    if (i > 200 || h.process.exitCode !== null) throw new Error('The helper did not start: ' + h.output);
-    await sleep(50);
-  }
+  h.stop = async () => { h.process.kill('SIGKILL'); await h.exited; if (WINDOWS && h.renewed) execFileSync('powershell', ['-NoProfile', '-Command', `Get-NetTCPConnection -State Listen -LocalPort ${PORT} -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Process -Id $_.OwningProcess; Stop-Process -Force -InputObject $p; $p.WaitForExit() }; exit 0`]); };
+  h.restart = async (between = () => {}, answers = true) => { await h.stop(); await between(); await awake(answers); };
+  await awake();
   return h;
 }
 
@@ -128,7 +147,7 @@ export async function api(where, body = {}, headers = {}) {
   return r.status === 200 ? r.json() : { ok: false, status: r.status };
 }
 export const job = async (id) => (await api('/jobs')).jobs.find((j) => j.id === id);
-export const ended = (j) => ['done', 'error', 'cancelled'].includes(j.state);
+export const ended = (j) => ['done', 'error', 'cancelled', 'interrupted'].includes(j.state);
 export async function wait(id, limit = 60000) {
   for (const end = Date.now() + limit; Date.now() < end; await sleep(25)) {
     const j = await job(id);

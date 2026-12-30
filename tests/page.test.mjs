@@ -14,7 +14,7 @@ before(async () => { browser = await launch(); });
 after(() => browser.close());
 
 /** state is what the helper answers, and the test may change it at any time */
-const on = (state, { brave = true, agent = '', brand = 'Chromium' } = {}, run) => async () => {
+const on = (state, { brave = true, agent = '', brand = 'Chromium', hash = '' } = {}, run) => async () => {
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], userAgent: `${AGENT} ${agent}`.trim() });
   const page = await context.newPage();
   const errors = [];
@@ -29,7 +29,7 @@ const on = (state, { brave = true, agent = '', brand = 'Chromium' } = {}, run) =
     if (pathname.endsWith('.user.js')) return r.fulfill({ contentType: 'text/plain', body: 'the script' });
     return r.fulfill({ contentType: 'text/html', body: html });
   });
-  await page.goto('http://127.0.0.1:47813/setup/x/');
+  await page.goto('http://127.0.0.1:47813/setup/x/' + hash);
   const sees = (text) => until(async () => (await page.locator('main').innerText()).includes(text), text);
   const hidden = async (text) => assert.ok(!(await page.locator('main').innerText()).includes(text), `it still says "${text}"`);
   // A click on the link opens the script manager, which a test browser does not have
@@ -88,6 +88,14 @@ describe('setup page', { concurrency: 4 }, () => {
     await sees('Update the button');
     update.button = 'yes';
     await sees('delete the one with the lower version');
+  }));
+  test('after the Update button of the panel, the question of the script manager opens by itself, once', on({ button: 'old', managers: [] }, { hash: '#update' }, async ({ page, sees, hidden }) => {
+    await until(() => page.url().endsWith('/YT-Download-Button.user.js'), 'the script');
+    await page.goBack();
+    await sees('Update the button');
+    await hidden('First, get OrangeMonkey');
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(new URL(page.url()).pathname, '/setup/x/', 'without this you could never read what to do when it does not open');
   }));
   test('an old button is updated, not called connected', on({ button: 'old', managers: [ORANGE] }, {}, async ({ sees, hidden }) => {
     await sees('Update the button');

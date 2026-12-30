@@ -51,6 +51,28 @@ if (browser) {
     for (let i = 0; i < 31; i++) { const t = performance.now(); button.click(); root.querySelector('.panel').getBoundingClientRect(); if (!/Best \(1080p\)/.test(root.querySelector('.chips').textContent)) return -1; all.push(performance.now() - t); button.click(); }
     return all.sort((a, b) => a - b)[15];
   }), 'ms');
+  // After a change of video, in a script manager that keeps the button apart from the page
+  add('panel: the same after a change of video', await page.evaluate((next) => {
+    const root = document.getElementById('yt-download-button').shadowRoot, player = document.getElementById('movie_player');
+    const response = player.getPlayerResponse();
+    delete player.getPlayerResponse;
+    response.videoDetails.videoId = next;
+    history.pushState({}, '', '/watch?v=' + next);
+    document.dispatchEvent(new CustomEvent('yt-navigate-finish', { detail: { response: { playerResponse: response } } }));
+    const all = [];
+    for (let i = 0; i < 31; i++) { const t = performance.now(); root.querySelector('.main').click(); root.querySelector('.panel').getBoundingClientRect(); if (!/Best \(1080p\)/.test(root.querySelector('.chips').textContent)) return -1; all.push(performance.now() - t); root.querySelector('.main').click(); }
+    return all.sort((a, b) => a - b)[15];
+  }, 'BBBBBBBBBBB'), 'ms');
+  // Every tick, scroll and format draws the panel again, so this must not depend on the length of a playlist
+  const items = Array.from({ length: 5000 }, (_, i) => ({ index: '0', info: { id, title: 'Video ' + i, url: 'https://www.youtube.com/watch?v=' + String(i).padStart(11, '0') }, formats: [] }));
+  const long = await open(browser, 'https://www.youtube.com/playlist?list=PL1', { helper: (where, q) => (where === '/jobs' ? { ok: true, jobs: [] } : { ok: true, items: items.slice(q.from, +q.from + 1000), more: q.from < 4000 }) });
+  await long.button.click();
+  await long.root.getByText('5,000 videos').waitFor();
+  add('panel: a tick in a list of 5,000 videos', await long.evaluate(() => {
+    const root = document.getElementById('yt-download-button').shadowRoot, all = [];
+    for (let i = 0; i < 31; i++) { const t = performance.now(); root.querySelector('.row input').click(); root.querySelector('.panel').getBoundingClientRect(); all.push(performance.now() - t); }
+    return all.sort((a, b) => a - b)[15];
+  }), 'ms');
   await browser.close();
 }
 
@@ -62,6 +84,9 @@ add('helper: one request', await repeat(300, () => api('/ping')), 'ms');
 for (let i = 0; i < 40; i++) await api('/probe', { url: `http://127.0.0.1/v?id=${i}` });
 add('helper: the same video again', await repeat(50, () => api('/probe', { url: 'http://127.0.0.1/v?id=39' })), 'ms');
 add('helper: memory after 40 videos', memory(plain.process.pid), 'MB');
+for (let i = 0; i < 10; i++) await api('/start', { format: 'best', items: JSON.stringify(Array.from({ length: 500 }, (_, n) => [`http://127.0.0.1/v?id=${i}_${n}&seconds=60`, '', 'x'])) });
+add('helper: the list of 5,000 downloads', await repeat(50, () => api('/jobs')), 'ms'); // the panel asks for it 4 times a second
+await api('/cancel', { id: 'all' });
 await plain.stop();
 const wakes = [];
 for (let i = 0; i < 7; i++) {
